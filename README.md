@@ -12,7 +12,7 @@ The interactive installer supports Ubuntu and Debian, with deployment under a do
 
 - Persistent text chats and voice channels. The first launch creates a default text chat and voice room.
 - Live voice-channel presence in the sidebar. You can stay in a voice channel while browsing other chats, using the compact **VoiceMiniBar** controls.
-- Temporary guest rooms with shareable links, six-digit codes, and QR codes. Guests open /join/<code> in a browser. Rooms can have a separate access code.
+- Temporary guest rooms with shareable links, six-digit codes, and QR codes. Guests open `/join/<code>` in a browser. Rooms can have a separate access code.
 
 ### Group chat
 
