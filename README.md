@@ -6,6 +6,18 @@ Nebula is a self-hosted workspace for browser-based video calls, persistent text
 
 The interactive installer supports Ubuntu and Debian, with deployment under a domain, directly by IP, or behind an existing HTTPS reverse proxy. Optional Coturn integration provides a WebRTC relay when a direct connection is unavailable.
 
+## Screenshots
+
+Screenshots from a local Nebula instance with demo data.
+
+**Workspace**
+
+![Nebula workspace with text chat, voice channels, and a pinned message](docs/images/workspace.webp)
+
+**Call room**
+
+![Nebula call room with two demo participants and the call controls](docs/images/call.webp)
+
 ## Features
 
 ### Workspace and guest access
