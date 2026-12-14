@@ -1,258 +1,274 @@
 // src/services/api.js - API service layer with CSRF support
 import axios from 'axios'
 
-// Create axios instance with base configuration
-const apiClient = axios.create({
+export const apiClient = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
-  withCredentials: true, // Include session cookies
+  withCredentials: true,
 })
 
-// Get CSRF token from cookie
-const getCSRFToken = () => {
+const getCSRFCookie = () => {
   const name = 'csrftoken'
-  let cookieValue = null
-  if (document.cookie && document.cookie !== '') {
-    const cookies = document.cookie.split(';')
-    for (let i = 0; i < cookies.length; i++) {
-      const cookie = cookies[i].trim()
-      if (cookie.substring(0, name.length + 1) === name + '=') {
-        cookieValue = decodeURIComponent(cookie.substring(name.length + 1))
-        break
-      }
+  if (!document.cookie) return null
+  const cookies = document.cookie.split(';')
+  for (let i = 0; i < cookies.length; i++) {
+    const cookie = cookies[i].trim()
+    if (cookie.startsWith(`${name}=`)) {
+      return decodeURIComponent(cookie.substring(name.length + 1))
     }
   }
-  return cookieValue
+  return null
 }
 
-// Request interceptor for adding auth headers and logging
-apiClient.interceptors.request.use(
-  (config) => {
-    console.log(`API Request: ${config.method?.toUpperCase()} ${config.url}`)
+let csrfTokenCache = null
+let csrfInitPromise = null
 
-    // Add CSRF token for non-GET requests
-    if (config.method && !['get', 'head', 'options'].includes(config.method.toLowerCase())) {
-      const csrfToken = getCSRFToken()
-      if (csrfToken) {
-        config.headers['X-CSRFToken'] = csrfToken
-      }
-    }
-
-    return config
-  },
-  (error) => {
-    console.error('API Request Error:', error)
-    return Promise.reject(error)
-  },
-)
-
-// Response interceptor for handling errors and logging
-apiClient.interceptors.response.use(
-  (response) => {
-    console.log(`API Response: ${response.status} ${response.config.url}`)
-    return response
-  },
-  async (error) => {
-    console.error('API Response Error:', {
-      status: error.response?.status,
-      message: error.response?.data?.error || error.message,
-      url: error.config?.url,
-    })
-
-    // Handle specific error cases
-    if (error.response?.status === 401) {
-      // Unauthorized - redirect to login if needed
-      console.log('Unauthorized access detected')
-    } else if (error.response?.status === 403) {
-      // Forbidden - might be CSRF issue, try to get new token
-      console.log('Forbidden access - possible CSRF issue')
-
-      // Try to refresh CSRF token and retry once
-      if (!error.config._retry) {
-        error.config._retry = true
-        try {
-          await getCsrfToken()
-          return apiClient(error.config)
-        } catch (retryError) {
-          console.error('Failed to retry with new CSRF token:', retryError)
-        }
-      }
-    } else if (error.response?.status === 429) {
-      // Rate limited
-      console.log('Rate limit exceeded')
-    } else if (error.response?.status >= 500) {
-      // Server error
-      console.log('Server error occurred')
-    }
-
-    return Promise.reject(error)
-  },
-)
-
-// Get CSRF token endpoint
-const getCsrfToken = async () => {
+const fetchCsrfToken = async () => {
   try {
     const response = await apiClient.get('/csrf/')
-    const token = response.data.csrfToken
+    const token = response.data?.csrfToken || getCSRFCookie()
     if (token) {
-      // Set token for future requests
+      csrfTokenCache = token
       apiClient.defaults.headers.common['X-CSRFToken'] = token
     }
     return token
   } catch (error) {
-    console.warn('Failed to get CSRF token:', error)
-    return null
+    console.warn('Не удалось получить CSRF токен:', error)
+    return getCSRFCookie()
   }
 }
 
-// Initialize CSRF token
-let csrfInitialized = false
-
-const initializeCSRF = async () => {
-  if (!csrfInitialized) {
-    const token = await getCsrfToken()
-    csrfInitialized = !!token
+const ensureCSRF = async () => {
+  const cookieToken = getCSRFCookie()
+  if (cookieToken) {
+    csrfTokenCache = cookieToken
+    return cookieToken
   }
+  if (csrfTokenCache) return csrfTokenCache
+  if (!csrfInitPromise) {
+    csrfInitPromise = fetchCsrfToken().finally(() => {
+      csrfInitPromise = null
+    })
+  }
+  return csrfInitPromise
 }
 
-// API service object with all endpoint methods
-export const apiService = {
-  // Initialize CSRF
-  async initialize() {
-    await initializeCSRF()
+apiClient.interceptors.request.use(
+  (config) => {
+    if (config.method && !['get', 'head', 'options'].includes(config.method.toLowerCase())) {
+      const token = getCSRFCookie() || csrfTokenCache
+      if (token) {
+        config.headers['X-CSRFToken'] = token
+      }
+    }
+    return config
   },
+  (error) => Promise.reject(error),
+)
 
-  // Authentication endpoints
-  async login(password) {
-    await initializeCSRF()
-    return apiClient.post('/auth/login/', { password })
+const NON_CSRF_403_CODES = new Set(['PASSCODE_REQUIRED', 'ADMIN_REQUIRED'])
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  async (error) => {
+    const status = error.response?.status
+    const errorCode = error.response?.data?.code
+
+    // Retry once on 403 ONLY when it's not an explicit app-level 403
+    if (
+      status === 403 &&
+      !NON_CSRF_403_CODES.has(errorCode) &&
+      error.config &&
+      !error.config._csrfRetried
+    ) {
+      error.config._csrfRetried = true
+      try {
+        const freshToken = await fetchCsrfToken()
+        if (freshToken) {
+          error.config.headers['X-CSRFToken'] = freshToken
+          return apiClient(error.config)
+        }
+      } catch (retryError) {
+        console.warn('Повторный запрос с новым CSRF токеном не удался:', retryError)
+      }
+    }
+
+    return Promise.reject(error)
   },
+)
 
+export const configAPI = {
+  getConfig() {
+    return apiClient.get('/config/')
+  },
+  getSettings() {
+    return apiClient.get('/settings/')
+  },
+  async updateSettings(payload) {
+    await ensureCSRF()
+    return apiClient.patch('/settings/', payload)
+  },
+}
+
+export const authAPI = {
+  async login(password, displayName) {
+    await ensureCSRF()
+    const body = { password }
+    if (displayName && displayName.trim()) {
+      body.display_name = displayName.trim()
+    }
+    return apiClient.post('/auth/login/', body)
+  },
   async logout() {
+    await ensureCSRF()
     return apiClient.post('/auth/logout/')
   },
-
-  async checkAuth() {
+  checkAuth() {
     return apiClient.get('/auth/check/')
   },
-
-  // Room management endpoints
-  async createRoom() {
-    await initializeCSRF()
-    return apiClient.post('/rooms/create/')
+  async adminLogin(adminPassword) {
+    await ensureCSRF()
+    return apiClient.post('/auth/admin-login/', { admin_password: adminPassword })
   },
+  async adminLogout() {
+    await ensureCSRF()
+    return apiClient.post('/auth/admin-logout/')
+  },
+}
 
-  async getRoomInfo(roomId) {
+export const roomsAPI = {
+  listRooms() {
+    return apiClient.get('/rooms/')
+  },
+  lookupRoom(code) {
+    return apiClient.get(`/rooms/lookup/${encodeURIComponent(String(code).trim())}/`)
+  },
+  async createRoom(options = {}) {
+    await ensureCSRF()
+    return apiClient.post('/rooms/create/', options)
+  },
+  async joinRoom(roomIdentifier, options = {}) {
+    await ensureCSRF()
+    const payload = {
+      room_identifier: roomIdentifier,
+    }
+    if (options.passcode !== undefined && options.passcode !== null && options.passcode !== '') {
+      payload.passcode = options.passcode
+    }
+    if (options.display_name) {
+      payload.display_name = options.display_name
+    }
+    return apiClient.post('/rooms/join/', payload)
+  },
+  getRoom(roomId) {
     return apiClient.get(`/rooms/${roomId}/`)
   },
-
-  async joinRoom(roomIdentifier) {
-    await initializeCSRF()
-    return apiClient.post('/rooms/join/', {
-      room_identifier: roomIdentifier,
+  getMessages(roomId, params = {}) {
+    const query = {}
+    if (params.q !== undefined && params.q !== null && String(params.q).trim() !== '') {
+      query.q = String(params.q).trim()
+    }
+    if (params.pinned !== undefined && params.pinned !== null) {
+      query.pinned = params.pinned ? 'true' : 'false'
+    }
+    return apiClient.get(`/rooms/${roomId}/messages/`, { params: query })
+  },
+  async uploadAttachment(roomId, formData, onProgress) {
+    await ensureCSRF()
+    return apiClient.post(`/rooms/${roomId}/upload/`, formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+      timeout: 120000,
+      onUploadProgress: (progressEvent) => {
+        if (typeof onProgress === 'function' && progressEvent.total) {
+          const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total)
+          onProgress(percent, progressEvent)
+        }
+      },
     })
   },
-
+  async pinMessage(roomId, messageId) {
+    await ensureCSRF()
+    return apiClient.post(`/rooms/${roomId}/messages/${messageId}/pin/`)
+  },
   async leaveRoom(roomId) {
-    await initializeCSRF()
+    await ensureCSRF()
     return apiClient.post(`/rooms/${roomId}/leave/`)
   },
-
   async deleteRoom(roomId) {
-    await initializeCSRF()
+    await ensureCSRF()
     return apiClient.delete(`/rooms/${roomId}/delete/`)
   },
+}
 
-  // System endpoints
-  async healthCheck() {
+export const apiService = {
+  async initialize() {
+    await ensureCSRF()
+  },
+  // Config
+  getConfig: configAPI.getConfig,
+  getSettings: configAPI.getSettings,
+  updateSettings: configAPI.updateSettings,
+  // Auth
+  login: authAPI.login,
+  logout: authAPI.logout,
+  checkAuth: authAPI.checkAuth,
+  adminLogin: authAPI.adminLogin,
+  adminLogout: authAPI.adminLogout,
+  // Rooms
+  listRooms: roomsAPI.listRooms,
+  lookupRoom: roomsAPI.lookupRoom,
+  createRoom: roomsAPI.createRoom,
+  joinRoom: roomsAPI.joinRoom,
+  getRoom: roomsAPI.getRoom,
+  getRoomInfo: roomsAPI.getRoom,
+  getMessages: roomsAPI.getMessages,
+  uploadAttachment: roomsAPI.uploadAttachment,
+  pinMessage: roomsAPI.pinMessage,
+  leaveRoom: roomsAPI.leaveRoom,
+  deleteRoom: roomsAPI.deleteRoom,
+  // System
+  healthCheck() {
     return apiClient.get('/health/')
   },
 }
 
-// Utility functions for API handling
 export const apiUtils = {
-  /**
-   * Extract error message from API response
-   */
-  getErrorMessage(error) {
-    if (error.response?.data?.error) {
+  getErrorMessage(error, fallback = 'Произошла непредвиденная ошибка') {
+    if (error?.response?.data?.error) {
       return error.response.data.error
-    } else if (error.response?.data?.message) {
+    }
+    if (error?.response?.data?.detail) {
+      return error.response.data.detail
+    }
+    if (error?.response?.data?.message) {
       return error.response.data.message
-    } else if (error.message) {
-      return error.message
-    } else {
-      return 'An unexpected error occurred'
     }
+    if (!error?.response && error?.message) {
+      return 'Нет соединения с сервером'
+    }
+    return error?.message || fallback
   },
-
-  /**
-   * Check if error is due to network issues
-   */
   isNetworkError(error) {
-    return !error.response || error.code === 'NETWORK_ERROR'
+    return !error?.response || error?.code === 'ERR_NETWORK'
   },
-
-  /**
-   * Check if error is due to authentication
-   */
   isAuthError(error) {
-    return error.response?.status === 401
+    return error?.response?.status === 401
   },
-
-  /**
-   * Check if error is due to CSRF
-   */
-  isCSRFError(error) {
-    return error.response?.status === 403
+  isPasscodeError(error) {
+    return (
+      error?.response?.status === 403 &&
+      error?.response?.data?.code === 'PASSCODE_REQUIRED'
+    )
   },
-
-  /**
-   * Check if error is due to rate limiting
-   */
-  isRateLimitError(error) {
-    return error.response?.status === 429
-  },
-
-  /**
-   * Retry API call with exponential backoff
-   */
-  async retryWithBackoff(apiCall, maxRetries = 3, baseDelay = 1000) {
-    let lastError
-
-    for (let attempt = 0; attempt < maxRetries; attempt++) {
-      try {
-        return await apiCall()
-      } catch (error) {
-        lastError = error
-
-        // Retry CSRF errors once
-        if (this.isCSRFError(error) && attempt === 0) {
-          await initializeCSRF()
-          continue
-        }
-
-        // Don't retry on client errors (4xx) except CSRF
-        if (
-          error.response?.status >= 400 &&
-          error.response?.status < 500 &&
-          !this.isCSRFError(error)
-        ) {
-          break
-        }
-
-        // Wait before retrying (exponential backoff)
-        if (attempt < maxRetries - 1) {
-          const delay = baseDelay * Math.pow(2, attempt)
-          await new Promise((resolve) => setTimeout(resolve, delay))
-        }
-      }
-    }
-
-    throw lastError
+  isAdminRequiredError(error) {
+    return (
+      error?.response?.status === 403 &&
+      error?.response?.data?.code === 'ADMIN_REQUIRED'
+    )
   },
 }
-

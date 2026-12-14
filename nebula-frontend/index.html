@@ -1,182 +1,168 @@
 <!doctype html>
-<html lang="en">
-    <head>
-        <meta charset="UTF-8" />
-        <link rel="icon" type="image/svg+xml" href="/favicon.ico" />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<html lang="ru" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="/favicon.ico" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
-        <!-- Primary Meta Tags -->
-        <title>Nebula</title>
-        <meta name="title" content="Nebula" />
-        <meta
-            name="description"
-            content="Secure video calling without registration. Create rooms, share links, and connect instantly."
-        />
+    <!-- Primary Meta Tags -->
+    <title>Nebula — Видеозвонки и групповые чаты</title>
+    <meta name="title" content="Nebula — Видеозвонки и групповые чаты" />
+    <meta
+      name="description"
+      content="Приватные видеозвонки и групповые чаты без регистрации. Создавайте комнаты, делитесь ссылкой и общайтесь мгновенно."
+    />
 
-        <!-- Tailwind CSS - ВАЖНО: загружается перед основными стилями -->
-        <script src="https://cdn.tailwindcss.com"></script>
-        <script>
-            // Конфигурация Tailwind для dark mode
-            tailwind.config = {
-                darkMode: 'class',
-                theme: {
-                    extend: {
-                        colors: {
-                            primary: {
-                                50: '#faf5ff',
-                                500: '#9333ea',
-                                600: '#7e22ce',
-                                700: '#6b21a8',
-                            },
-                        },
-                    },
-                },
-            }
-        </script>
+    <!-- Fonts: Inter with system fallback -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
 
-        <!-- Security Headers -->
-        <meta http-equiv="Referrer-Policy" content="strict-origin-when-cross-origin" />
-        <meta http-equiv="X-Content-Type-Options" content="nosniff" />
-        <meta http-equiv="X-Frame-Options" content="DENY" />
+    <!-- PWA Meta Tags -->
+    <meta name="theme-color" content="#070913" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Nebula" />
 
-        <!-- PWA Meta Tags -->
-        <meta name="theme-color" content="#9333ea" />
-        <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-        <meta name="apple-mobile-web-app-title" content="Nebula" />
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Nebula — Видеозвонки и групповые чаты" />
+    <meta
+      property="og:description"
+      content="Приватные видеозвонки и групповые чаты без регистрации на вашем сервере"
+    />
 
-        <!-- Open Graph / Facebook -->
-        <meta property="og:type" content="website" />
-        <meta property="og:title" content="Nebula" />
-        <meta property="og:description" content="Secure video calling without registration" />
+    <link rel="manifest" href="/site.webmanifest" />
 
-        <!-- Apple Touch Icons -->
-        <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-        <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
-        <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
-        <link rel="manifest" href="/site.webmanifest" />
+    <!-- Prevent theme FOUC before Vue mounts -->
+    <script>
+      ;(function () {
+        try {
+          var saved = localStorage.getItem('nebula_theme')
+          var theme = saved === 'light' ? 'light' : 'dark'
+          document.documentElement.classList.toggle('dark', theme === 'dark')
+          document.documentElement.style.colorScheme = theme
+        } catch (e) {
+          document.documentElement.classList.add('dark')
+        }
+      })()
+    </script>
 
-        <!-- Основные стили приложения -->
-        <style>
-            /* Базовые стили до загрузки приложения */
-            body {
-                font-family:
-                    system-ui,
-                    -apple-system,
-                    BlinkMacSystemFont,
-                    'Segoe UI',
-                    Roboto,
-                    sans-serif;
-                margin: 0;
-                padding: 0;
-                background-color: #f9fafb;
-            }
+    <style>
+      body {
+        font-family:
+          'Inter',
+          system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+        margin: 0;
+        padding: 0;
+        background-color: #f4f6fc;
+        color: #0f172a;
+      }
 
-            .dark body {
-                background-color: #111827;
-                color: white;
-            }
+      .dark body {
+        background-color: #070913;
+        color: #f8fafc;
+      }
 
-            /* Загрузочный экран */
-            #loading-screen {
-                position: fixed;
-                inset: 0;
-                background: #f9fafb;
-                display: flex;
-                align-items: center;
-                justify-content: center;
-                z-index: 9999;
-            }
+      #loading-screen {
+        position: fixed;
+        inset: 0;
+        background: #f4f6fc;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        z-index: 9999;
+        transition: opacity 0.25s ease;
+      }
 
-            .dark #loading-screen {
-                background: #111827;
-            }
+      .dark #loading-screen {
+        background: radial-gradient(circle at 20% 20%, rgba(124, 58, 237, 0.18), transparent 45%),
+          radial-gradient(circle at 80% 80%, rgba(6, 182, 212, 0.14), transparent 45%), #070913;
+      }
 
-            .spinner {
-                width: 40px;
-                height: 40px;
-                border: 4px solid #e5e7eb;
-                border-top: 4px solid #9333ea;
-                border-radius: 50%;
-                animation: spin 1s linear infinite;
-            }
+      .nebula-boot-spinner {
+        width: 42px;
+        height: 42px;
+        border: 3px solid rgba(124, 58, 237, 0.2);
+        border-top-color: #7c3aed;
+        border-right-color: #06b6d4;
+        border-radius: 50%;
+        animation: nebulaSpin 0.9s linear infinite;
+        margin: 0 auto;
+      }
 
-            @keyframes spin {
-                0% {
-                    transform: rotate(0deg);
-                }
-                100% {
-                    transform: rotate(360deg);
-                }
-            }
+      @keyframes nebulaSpin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
 
-            /* Скрыть загрузочный экран после загрузки приложения */
-            .app-loaded #loading-screen {
-                display: none;
-            }
-        </style>
-    </head>
-    <body class="font-sans antialiased">
-        <!-- Загрузочный экран -->
-        <div id="loading-screen">
-            <div class="text-center">
-                <div class="spinner"></div>
-                <p class="mt-4 text-gray-600 dark:text-gray-300">Loading...</p>
-            </div>
+      .app-loaded #loading-screen {
+        opacity: 0;
+        pointer-events: none;
+        display: none;
+      }
+    </style>
+  </head>
+  <body class="font-sans antialiased">
+    <div id="loading-screen">
+      <div style="text-align: center">
+        <div class="nebula-boot-spinner"></div>
+        <p style="margin-top: 14px; font-size: 14px; opacity: 0.75">Загрузка Nebula...</p>
+      </div>
+    </div>
+
+    <noscript>
+      <div
+        style="
+          position: fixed;
+          inset: 0;
+          background: #070913;
+          color: #f8fafc;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+          text-align: center;
+          padding: 2rem;
+          font-family: Inter, system-ui, sans-serif;
+        "
+      >
+        <div>
+          <h1 style="font-size: 1.5rem; margin-bottom: 0.75rem">Требуется JavaScript</h1>
+          <p style="color: #94a3b8; max-width: 420px">
+            Для работы видеозвонков и групповых чатов Nebula необходимо включить JavaScript в
+            настройках браузера и обновить страницу.
+          </p>
         </div>
+      </div>
+    </noscript>
 
-        <noscript>
-            <div
-                style="
-                    position: fixed;
-                    top: 0;
-                    left: 0;
-                    right: 0;
-                    bottom: 0;
-                    background: #f3f4f6;
-                    display: flex;
-                    align-items: center;
-                    justify-content: center;
-                    text-align: center;
-                    padding: 2rem;
-                    font-family:
-                        system-ui,
-                        -apple-system,
-                        sans-serif;
-                "
-            >
-                <div>
-                    <h1 style="font-size: 1.5rem; margin-bottom: 1rem">JavaScript Required</h1>
-                    <p style="color: #6b7280">
-                        This video calling application requires JavaScript to function properly.
-                        Please enable JavaScript in your browser settings and refresh the page.
-                    </p>
-                </div>
-            </div>
-        </noscript>
+    <div id="app"></div>
+    <script type="module" src="/src/main.js"></script>
 
-        <div id="app"></div>
-        <script type="module" src="/src/main.js"></script>
+    <script>
+      document.addEventListener('DOMContentLoaded', () => {
+        setTimeout(() => {
+          document.body.classList.add('app-loaded')
+        }, 80)
+      })
 
-        <!-- Скрипт для скрытия загрузочного экрана -->
-        <script>
-            // Скрыть загрузочный экран после загрузки DOM
-            document.addEventListener('DOMContentLoaded', () => {
-                setTimeout(() => {
-                    document.body.classList.add('app-loaded')
-                }, 100)
-            })
+      window.addEventListener('error', (e) => {
+        console.error('Global error:', e.error)
+        document.body.classList.add('app-loaded')
+      })
 
-            // Error Handling
-            window.addEventListener('error', function (e) {
-                console.error('Global error:', e.error)
-                document.body.classList.add('app-loaded') // Скрыть загрузочный экран даже при ошибке
-            })
-
-            window.addEventListener('unhandledrejection', function (e) {
-                console.error('Unhandled promise rejection:', e.reason)
-                e.preventDefault()
-            })
-        </script>
-    </body>
+      window.addEventListener('unhandledrejection', (e) => {
+        console.error('Unhandled promise rejection:', e.reason)
+      })
+    </script>
+  </body>
 </html>

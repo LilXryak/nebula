@@ -11,29 +11,17 @@ export default defineConfig({
       registerType: 'autoUpdate',
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg}'],
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/api\./i,
-            handler: 'NetworkFirst',
-            options: {
-              cacheName: 'api-cache',
-              expiration: {
-                maxEntries: 10,
-                maxAgeSeconds: 60 * 60 * 24 * 7, // 1 week
-              },
-            },
-          },
-        ],
+        navigateFallbackDenylist: [/^\/api\//, /^\/ws\//, /^\/admin\//, /^\/media\//],
       },
       includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'masked-icon.svg'],
       manifest: {
-        name: 'Nebula',
+        name: 'Nebula — Видеозвонки и групповые чаты',
         short_name: 'Nebula',
-        description: 'Secure video calling without registration',
-        theme_color: '#9333ea',
-        background_color: '#ffffff',
+        description: 'Приватные видеозвонки и групповые чаты без регистрации на вашем сервере',
+        theme_color: '#7c3aed',
+        background_color: '#070913',
         display: 'standalone',
-        orientation: 'portrait',
+        orientation: 'any',
         start_url: '/',
         scope: '/',
         categories: ['communication', 'productivity'],
@@ -55,35 +43,9 @@ export default defineConfig({
             purpose: 'any maskable',
           },
         ],
-        shortcuts: [
-          {
-            name: 'Create Room',
-            short_name: 'Create',
-            description: 'Start a new video call',
-            url: '/?action=create',
-            icons: [
-              {
-                src: 'pwa-192x192.png',
-                sizes: '192x192',
-              },
-            ],
-          },
-          {
-            name: 'Join Room',
-            short_name: 'Join',
-            description: 'Join an existing video call',
-            url: '/?action=join',
-            icons: [
-              {
-                src: 'pwa-192x192.png',
-                sizes: '192x192',
-              },
-            ],
-          },
-        ],
       },
       devOptions: {
-        enabled: true, // Enable PWA in development
+        enabled: false,
       },
     }),
   ],
@@ -94,8 +56,23 @@ export default defineConfig({
   },
   server: {
     host: true,
-    port: 3000,
-    strictPort: true,
+    port: 5173,
+    strictPort: false,
+    proxy: {
+      '/api': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+      '/ws': {
+        target: 'ws://127.0.0.1:8000',
+        ws: true,
+        changeOrigin: true,
+      },
+      '/media': {
+        target: 'http://127.0.0.1:8000',
+        changeOrigin: true,
+      },
+    },
   },
   build: {
     target: 'esnext',

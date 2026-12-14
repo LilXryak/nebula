@@ -1,360 +1,505 @@
-// src/stores/rooms.js - Complete room management state
+// src/stores/rooms.js - Hybrid Room Management (Permanent Channels + Temporary Guest Rooms + Live Lobby WS)
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
-import { apiService } from '../services/api'
+import { ref, computed, markRaw } from 'vue'
+import { roomsAPI, apiUtils } from '../services/api'
 import { useGlobalStore } from './global'
-import { utils } from '../services/utils'
+
+const HISTORY_STORAGE_KEY = 'nebula_room_history'
+const GUEST_ROOMS_STORAGE_KEY = 'nebula_guest_rooms'
+
+function extractRoomIdentifier(rawInput) {
+  if (!rawInput || typeof rawInput !== 'string') return ''
+  const cleaned = rawInput.trim()
+
+  const joinMatch = cleaned.match(/\/join\/([A-Za-z0-9_-]+)/i)
+  if (joinMatch) return joinMatch[1]
+
+  const roomMatch = cleaned.match(/\/(?:room|call)\/([A-Za-z0-9_-]+)/i)
+  if (roomMatch) return roomMatch[1]
+
+  return cleaned
+}
+
+function loadGuestRooms() {
+  try {
+    const raw = sessionStorage.getItem(GUEST_ROOMS_STORAGE_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
 
 export const useRoomsStore = defineStore('rooms', () => {
   const globalStore = useGlobalStore()
 
   // State
   const currentRoom = ref(null)
+  const publicRooms = ref([])
+  const permanentChats = ref([])
+  const permanentVoices = ref([])
+  const temporaryRooms = ref([])
   const roomHistory = ref([])
+  const guestAllowedRooms = ref(loadGuestRooms())
   const isCreatingRoom = ref(false)
   const isJoiningRoom = ref(false)
-  const isLeavingRoom = ref(false)
-  const roomParticipants = ref([])
+  const isLoadingRooms = ref(false)
+  const lobbyConnected = ref(false)
+
+  // Internal lobby WS & polling handles
+  let lobbySocket = null
+  let lobbyIntentionalClose = false
+  let lobbyReconnectAttempts = 0
+  let lobbyReconnectTimer = null
+  let lobbyPollTimer = null
+  let lobbyRefreshDebounce = null
 
   // Computed
   const hasActiveRoom = computed(() => currentRoom.value !== null)
   const currentRoomId = computed(() => currentRoom.value?.room_id || null)
   const currentRoomCode = computed(() => currentRoom.value?.short_code || null)
-  const participantCount = computed(() => roomParticipants.value.length)
-  const canJoinRoom = computed(() => !isJoiningRoom.value && !hasActiveRoom.value)
 
-  // Actions
-  const createRoom = async () => {
+  // Guest session tracking
+  const markGuestAllowed = (roomId) => {
+    if (!roomId) return
+    if (!guestAllowedRooms.value.includes(roomId)) {
+      guestAllowedRooms.value.push(roomId)
+      try {
+        sessionStorage.setItem(GUEST_ROOMS_STORAGE_KEY, JSON.stringify(guestAllowedRooms.value))
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const isGuestAllowed = (roomId) => {
+    if (!roomId) return false
+    return (
+      currentRoom.value?.room_id === roomId ||
+      guestAllowedRooms.value.includes(roomId)
+    )
+  }
+
+  // Storage helpers
+  const saveHistoryToStorage = () => {
     try {
-      isCreatingRoom.value = true
-      globalStore.setLoading(true, 'Creating room...')
-
-      const response = await apiService.createRoom()
-      const roomData = response.data
-
-      currentRoom.value = {
-        room_id: roomData.room_id,
-        short_code: roomData.short_code,
-        room_url: roomData.room_url,
-        qr_code: roomData.qr_code,
-        expires_at: roomData.expires_at,
-        max_participants: roomData.max_participants,
-        created_at: new Date().toISOString(),
-      }
-
-      addToHistory(currentRoom.value)
-      globalStore.addNotification('Room created successfully', 'success', 3000)
-
-      return { success: true, room: currentRoom.value }
+      localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(roomHistory.value))
     } catch (error) {
-      console.error('Failed to create room:', error)
-      const errorMessage = error.response?.data?.error || 'Failed to create room'
-      globalStore.addNotification(errorMessage, 'error', 5000)
-      return { success: false, error: errorMessage }
-    } finally {
-      isCreatingRoom.value = false
-      globalStore.setLoading(false)
-    }
-  }
-
-  const joinRoom = async (roomIdentifier) => {
-    try {
-      isJoiningRoom.value = true
-      globalStore.setLoading(true, 'Joining room...')
-
-      // Clean room identifier (remove URL parts if present)
-      let cleanIdentifier = roomIdentifier.trim()
-
-      // Extract room code from URL if it's a full URL
-      if (cleanIdentifier.includes('/join/')) {
-        const match = cleanIdentifier.match(/\/join\/([A-Z0-9]+)/)
-        if (match) {
-          cleanIdentifier = match[1]
-        }
-      } else if (cleanIdentifier.includes('/call/')) {
-        const match = cleanIdentifier.match(/\/call\/([a-f0-9-]+)/)
-        if (match) {
-          cleanIdentifier = match[1]
-        }
-      }
-
-      const response = await apiService.joinRoom(cleanIdentifier)
-      const roomData = response.data
-
-      currentRoom.value = {
-        room_id: roomData.room_id,
-        short_code: roomData.short_code,
-        participant_count: roomData.participant_count,
-        participant_id: roomData.participant_id,
-        joined_at: new Date().toISOString(),
-      }
-
-      addToHistory(currentRoom.value)
-      globalStore.addNotification('Joined room successfully', 'success', 3000)
-
-      return { success: true, room: currentRoom.value }
-    } catch (error) {
-      console.error('Failed to join room:', error)
-      const errorMessage = error.response?.data?.error || 'Failed to join room'
-      globalStore.addNotification(errorMessage, 'error', 5000)
-      return { success: false, error: errorMessage }
-    } finally {
-      isJoiningRoom.value = false
-      globalStore.setLoading(false)
-    }
-  }
-
-  const leaveRoom = async (roomId) => {
-    try {
-      isLeavingRoom.value = true
-
-      if (currentRoom.value && currentRoom.value.room_id === roomId) {
-        await apiService.leaveRoom(roomId)
-
-        // Clear current room and participants
-        currentRoom.value = null
-        roomParticipants.value = []
-
-        globalStore.addNotification('Left room', 'info', 3000)
-        return { success: true }
-      }
-
-      return { success: false, error: 'Room not found' }
-    } catch (error) {
-      console.error('Failed to leave room:', error)
-      const errorMessage = error.response?.data?.error || 'Failed to leave room'
-      return { success: false, error: errorMessage }
-    } finally {
-      isLeavingRoom.value = false
-    }
-  }
-
-  const getRoomInfo = async (roomId) => {
-    try {
-      const response = await apiService.getRoomInfo(roomId)
-      return { success: true, room: response.data }
-    } catch (error) {
-      console.error('Failed to get room info:', error)
-      const errorMessage = error.response?.data?.error || 'Room not found'
-      return { success: false, error: errorMessage }
-    }
-  }
-
-  const deleteRoom = async (roomId) => {
-    try {
-      await apiService.deleteRoom(roomId)
-
-      if (currentRoom.value && currentRoom.value.room_id === roomId) {
-        currentRoom.value = null
-        roomParticipants.value = []
-      }
-
-      globalStore.addNotification('Room deleted', 'info', 3000)
-      return { success: true }
-    } catch (error) {
-      console.error('Failed to delete room:', error)
-      const errorMessage = error.response?.data?.error || 'Failed to delete room'
-      globalStore.addNotification(errorMessage, 'error', 5000)
-      return { success: false, error: errorMessage }
-    }
-  }
-
-  const updateParticipants = (participants) => {
-    roomParticipants.value = participants || []
-  }
-
-  const addParticipant = (participant) => {
-    const existingIndex = roomParticipants.value.findIndex((p) => p.id === participant.id)
-    if (existingIndex === -1) {
-      roomParticipants.value.push(participant)
-    } else {
-      // Update existing participant
-      roomParticipants.value[existingIndex] = {
-        ...roomParticipants.value[existingIndex],
-        ...participant,
-      }
-    }
-  }
-
-  const removeParticipant = (participantId) => {
-    roomParticipants.value = roomParticipants.value.filter((p) => p.id !== participantId)
-  }
-
-  const addToHistory = (roomData) => {
-    const historyEntry = {
-      room_id: roomData.room_id,
-      short_code: roomData.short_code,
-      joined_at: roomData.joined_at || new Date().toISOString(),
-      room_url: roomData.room_url || `${window.location.origin}/join/${roomData.short_code}`,
-      duration: null,
-      status: 'active',
-    }
-
-    // Remove existing entry if it exists
-    roomHistory.value = roomHistory.value.filter((entry) => entry.room_id !== roomData.room_id)
-
-    // Add to beginning of array
-    roomHistory.value.unshift(historyEntry)
-
-    // Keep only last 20 rooms
-    roomHistory.value = roomHistory.value.slice(0, 20)
-
-    // Save to localStorage
-    saveHistoryToStorage()
-  }
-
-  const updateHistoryEntry = (roomId, updates) => {
-    const entryIndex = roomHistory.value.findIndex((entry) => entry.room_id === roomId)
-    if (entryIndex !== -1) {
-      roomHistory.value[entryIndex] = { ...roomHistory.value[entryIndex], ...updates }
-      saveHistoryToStorage()
+      console.warn('Не удалось сохранить историю комнат:', error)
     }
   }
 
   const loadHistory = () => {
     try {
-      const saved = localStorage.getItem('nebula_room_history')
-      if (saved) {
-        const parsedHistory = JSON.parse(saved)
-
-        // Validate and clean history data
-        roomHistory.value = parsedHistory
-          .filter((entry) => entry.room_id && entry.short_code) // Filter invalid entries
-          .map((entry) => ({
-            room_id: entry.room_id,
-            short_code: entry.short_code,
-            joined_at: entry.joined_at || new Date().toISOString(),
-            room_url: entry.room_url || `${window.location.origin}/join/${entry.short_code}`,
-            duration: entry.duration || null,
-            status: entry.status || 'completed',
-          }))
-          .slice(0, 20) // Keep only latest 20
+      const saved = localStorage.getItem(HISTORY_STORAGE_KEY)
+      if (!saved) {
+        roomHistory.value = []
+        return
+      }
+      const parsed = JSON.parse(saved)
+      if (Array.isArray(parsed)) {
+        roomHistory.value = parsed
+          .filter((entry) => entry && entry.room_id && entry.short_code)
+          .slice(0, 20)
       }
     } catch (error) {
-      console.warn('Failed to load room history from localStorage:', error)
+      console.warn('Не удалось загрузить историю комнат:', error)
       roomHistory.value = []
     }
   }
 
-  const saveHistoryToStorage = () => {
-    try {
-      localStorage.setItem('nebula_room_history', JSON.stringify(roomHistory.value))
-    } catch (error) {
-      console.warn('Failed to save room history to localStorage:', error)
+  const addToHistory = (roomData) => {
+    if (!roomData?.room_id || !roomData?.short_code) return
+
+    const entry = {
+      room_id: roomData.room_id,
+      short_code: roomData.short_code,
+      name: roomData.name || '',
+      room_type: roomData.room_type || 'video',
+      is_public: Boolean(roomData.is_public),
+      is_permanent: Boolean(roomData.is_permanent),
+      allow_guest_join: roomData.allow_guest_join !== undefined ? Boolean(roomData.allow_guest_join) : true,
+      has_passcode: Boolean(roomData.has_passcode),
+      max_participants: roomData.max_participants || 12,
+      room_url: roomData.room_url || `${window.location.origin}/join/${roomData.short_code}`,
+      joined_at: roomData.joined_at || new Date().toISOString(),
     }
+
+    roomHistory.value = [
+      entry,
+      ...roomHistory.value.filter((item) => item.room_id !== entry.room_id),
+    ].slice(0, 20)
+
+    saveHistoryToStorage()
   }
 
   const clearHistory = () => {
     roomHistory.value = []
     try {
-      localStorage.removeItem('nebula_room_history')
-    } catch (error) {
-      console.warn('Failed to clear room history from localStorage:', error)
-    }
-  }
-
-  const getRecentRooms = (limit = 5) => {
-    return roomHistory.value.filter((room) => room.short_code && room.room_id).slice(0, limit)
-  }
-
-  const searchHistory = (query) => {
-    if (!query || query.trim() === '') {
-      return roomHistory.value
-    }
-
-    const searchTerm = query.toLowerCase().trim()
-    return roomHistory.value.filter(
-      (room) =>
-        room.short_code.toLowerCase().includes(searchTerm) ||
-        room.room_id.toLowerCase().includes(searchTerm),
-    )
-  }
-
-  const getRoomByCode = async (shortCode) => {
-    try {
-      // First try to find in current room
-      if (currentRoom.value && currentRoom.value.short_code === shortCode) {
-        return { success: true, room: currentRoom.value }
-      }
-
-      // Then try to join/get room info
-      const result = await joinRoom(shortCode)
-      return result
-    } catch (error) {
-      console.error('Failed to get room by code:', error)
-      return { success: false, error: 'Room not found' }
-    }
-  }
-
-  const validateRoomCode = (code) => {
-    // Room codes should be 6-8 alphanumeric characters
-    const codeRegex = /^[A-Z0-9]{6,8}$/
-    return codeRegex.test(code.toUpperCase())
-  }
-
-  const validateRoomUrl = (url) => {
-    try {
-      const urlObj = new URL(url)
-      return urlObj.pathname.includes('/join/') || urlObj.pathname.includes('/call/')
+      localStorage.removeItem(HISTORY_STORAGE_KEY)
     } catch {
-      return false
+      // ignore
     }
   }
 
-  const cleanup = () => {
-    currentRoom.value = null
-    roomParticipants.value = []
-    isCreatingRoom.value = false
-    isJoiningRoom.value = false
-    isLeavingRoom.value = false
+  // API Actions
+  const fetchPublicRooms = async ({ silent = false } = {}) => {
+    try {
+      if (!silent) {
+        isLoadingRooms.value = true
+      }
+      const response = await roomsAPI.listRooms()
+      const data = response.data || {}
+
+      const allRooms = Array.isArray(data)
+        ? data
+        : Array.isArray(data.rooms)
+          ? data.rooms
+          : []
+
+      publicRooms.value = allRooms
+
+      permanentChats.value = Array.isArray(data.permanent_chats)
+        ? data.permanent_chats
+        : allRooms.filter((r) => r.is_permanent && r.room_type === 'chat')
+
+      permanentVoices.value = Array.isArray(data.permanent_voices)
+        ? data.permanent_voices
+        : allRooms.filter(
+            (r) => r.is_permanent && (r.room_type === 'voice' || r.room_type === 'video'),
+          )
+
+      temporaryRooms.value = Array.isArray(data.temporary_rooms)
+        ? data.temporary_rooms
+        : allRooms.filter((r) => !r.is_permanent)
+
+      return publicRooms.value
+    } catch (error) {
+      console.warn('Не удалось загрузить список комнат:', error)
+      return publicRooms.value
+    } finally {
+      if (!silent) {
+        isLoadingRooms.value = false
+      }
+    }
   }
 
-  // Auto-save history when it changes
-  const startHistoryAutoSave = () => {
-    // Save history every 30 seconds if there are changes
-    setInterval(() => {
-      if (roomHistory.value.length > 0) {
-        saveHistoryToStorage()
-      }
-    }, 30000)
+  const lookupRoom = async (code) => {
+    const cleanCode = extractRoomIdentifier(code)
+    if (!cleanCode) {
+      return { success: false, error: 'Не указан код комнаты' }
+    }
+    try {
+      const response = await roomsAPI.lookupRoom(cleanCode)
+      return { success: true, room: response.data }
+    } catch (error) {
+      const errorMessage = apiUtils.getErrorMessage(error, 'Комната не найдена')
+      return { success: false, error: errorMessage, status: error.response?.status }
+    }
   }
+
+  const createRoom = async (options = {}) => {
+    try {
+      isCreatingRoom.value = true
+      const isPermanent = Boolean(options.is_permanent)
+      const roomType = ['chat', 'voice', 'video'].includes(options.room_type)
+        ? options.room_type
+        : 'video'
+
+      const payload = {
+        name: options.name?.trim() || '',
+        room_type: roomType,
+        max_participants:
+          Number(options.max_participants) || globalStore.config.default_max_participants || 12,
+        is_permanent: isPermanent,
+        is_public: options.is_public !== undefined ? Boolean(options.is_public) : isPermanent,
+        allow_guest_join:
+          options.allow_guest_join !== undefined
+            ? Boolean(options.allow_guest_join)
+            : !isPermanent,
+      }
+      if (options.passcode && options.passcode.trim()) {
+        payload.passcode = options.passcode.trim()
+      }
+
+      const response = await roomsAPI.createRoom(payload)
+      const roomData = response.data
+
+      currentRoom.value = {
+        ...roomData,
+        room_url: `${window.location.origin}/join/${roomData.short_code}`,
+        created_at: roomData.created_at || new Date().toISOString(),
+      }
+
+      addToHistory(currentRoom.value)
+      fetchPublicRooms({ silent: true })
+
+      const typeLabel =
+        roomType === 'chat'
+          ? 'Чат создан'
+          : roomType === 'voice'
+            ? 'Голосовой канал создан'
+            : 'Комната создана'
+      globalStore.addNotification(typeLabel, 'success', 3000)
+
+      return { success: true, room: currentRoom.value }
+    } catch (error) {
+      const errorMessage = apiUtils.getErrorMessage(error, 'Не удалось создать комнату')
+      globalStore.addNotification(errorMessage, 'error', 5000)
+      return { success: false, error: errorMessage }
+    } finally {
+      isCreatingRoom.value = false
+    }
+  }
+
+  const joinRoom = async (roomIdentifier, options = {}) => {
+    try {
+      isJoiningRoom.value = true
+      const cleanIdentifier = extractRoomIdentifier(roomIdentifier)
+      if (!cleanIdentifier) {
+        return { success: false, error: 'Укажите код или ссылку комнаты' }
+      }
+
+      const displayName = options.display_name || globalStore.displayName
+      const response = await roomsAPI.joinRoom(cleanIdentifier, {
+        passcode: options.passcode,
+        display_name: displayName,
+      })
+
+      const roomData = response.data
+      currentRoom.value = {
+        ...roomData,
+        room_url: `${window.location.origin}/join/${roomData.short_code}`,
+        joined_at: new Date().toISOString(),
+      }
+
+      if (roomData.is_guest || !globalStore.isAuthenticated) {
+        markGuestAllowed(roomData.room_id)
+      }
+
+      addToHistory(currentRoom.value)
+      return { success: true, room: currentRoom.value }
+    } catch (error) {
+      const status = error.response?.status
+      const code = error.response?.data?.code
+      const errorMessage = apiUtils.getErrorMessage(error, 'Не удалось войти в комнату')
+
+      if (status === 403 || code === 'PASSCODE_REQUIRED') {
+        return {
+          success: false,
+          error: errorMessage,
+          code: 'PASSCODE_REQUIRED',
+        }
+      }
+
+      globalStore.addNotification(errorMessage, 'error', 5000)
+      return { success: false, error: errorMessage, code: code || null }
+    } finally {
+      isJoiningRoom.value = false
+    }
+  }
+
+  const getRoomInfo = async (roomId) => {
+    try {
+      const response = await roomsAPI.getRoom(roomId)
+      return { success: true, room: response.data }
+    } catch (error) {
+      const errorMessage = apiUtils.getErrorMessage(error, 'Комната не найдена')
+      return { success: false, error: errorMessage }
+    }
+  }
+
+  const leaveRoom = async (roomId) => {
+    try {
+      const targetId = roomId || currentRoom.value?.room_id
+      if (targetId) {
+        await roomsAPI.leaveRoom(targetId)
+      }
+      if (!roomId || currentRoom.value?.room_id === roomId) {
+        currentRoom.value = null
+      }
+      return { success: true }
+    } catch (error) {
+      console.warn('Ошибка при выходе из комнаты:', error)
+      if (!roomId || currentRoom.value?.room_id === roomId) {
+        currentRoom.value = null
+      }
+      return {
+        success: false,
+        error: apiUtils.getErrorMessage(error, 'Не удалось выйти из комнаты'),
+      }
+    }
+  }
+
+  const deleteRoom = async (roomId) => {
+    try {
+      await roomsAPI.deleteRoom(roomId)
+      if (currentRoom.value?.room_id === roomId) {
+        currentRoom.value = null
+      }
+      publicRooms.value = publicRooms.value.filter((r) => r.room_id !== roomId)
+      permanentChats.value = permanentChats.value.filter((r) => r.room_id !== roomId)
+      permanentVoices.value = permanentVoices.value.filter((r) => r.room_id !== roomId)
+      temporaryRooms.value = temporaryRooms.value.filter((r) => r.room_id !== roomId)
+      roomHistory.value = roomHistory.value.filter((r) => r.room_id !== roomId)
+      saveHistoryToStorage()
+
+      globalStore.addNotification('Комната удалена', 'info', 3000)
+      return { success: true }
+    } catch (error) {
+      const errorMessage = apiUtils.getErrorMessage(error, 'Не удалось удалить комнату')
+      globalStore.addNotification(errorMessage, 'error', 5000)
+      return { success: false, error: errorMessage }
+    }
+  }
+
+  const getRecentRooms = (limit = 6) => {
+    return roomHistory.value.slice(0, limit)
+  }
+
+  // Live Lobby WebSocket (/ws/lobby/) + 10s fallback polling
+  const scheduleLobbyRefresh = () => {
+    if (lobbyRefreshDebounce) clearTimeout(lobbyRefreshDebounce)
+    lobbyRefreshDebounce = setTimeout(() => {
+      lobbyRefreshDebounce = null
+      fetchPublicRooms({ silent: true })
+    }, 150)
+  }
+
+  const openLobbySocket = () => {
+    if (
+      lobbySocket &&
+      (lobbySocket.readyState === WebSocket.OPEN || lobbySocket.readyState === WebSocket.CONNECTING)
+    ) {
+      return
+    }
+
+    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const wsHost = import.meta.env.VITE_WS_HOST || window.location.host
+    const wsUrl = `${protocol}//${wsHost}/ws/lobby/`
+
+    try {
+      const ws = new WebSocket(wsUrl)
+      lobbySocket = markRaw(ws)
+
+      ws.onopen = () => {
+        lobbyConnected.value = true
+        lobbyReconnectAttempts = 0
+      }
+
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data)
+          if (data.type === 'rooms_updated' || data.type === 'lobby_update') {
+            scheduleLobbyRefresh()
+          }
+        } catch {
+          // ignore malformed event
+        }
+      }
+
+      ws.onerror = () => {
+        // onclose handles reconnect
+      }
+
+      ws.onclose = () => {
+        lobbyConnected.value = false
+        lobbySocket = null
+        if (lobbyIntentionalClose) return
+
+        lobbyReconnectAttempts += 1
+        const delay = Math.min(15000, 1000 * Math.pow(2, Math.min(lobbyReconnectAttempts - 1, 4)))
+        lobbyReconnectTimer = setTimeout(() => {
+          if (!lobbyIntentionalClose) {
+            openLobbySocket()
+          }
+        }, delay)
+      }
+    } catch (error) {
+      console.warn('Не удалось подключиться к /ws/lobby/:', error)
+    }
+  }
+
+  const connectLobby = () => {
+    lobbyIntentionalClose = false
+    fetchPublicRooms()
+    openLobbySocket()
+
+    if (!lobbyPollTimer) {
+      lobbyPollTimer = setInterval(() => {
+        if (!lobbyIntentionalClose) {
+          fetchPublicRooms({ silent: true })
+        }
+      }, 10000)
+    }
+  }
+
+  const disconnectLobby = () => {
+    lobbyIntentionalClose = true
+    lobbyConnected.value = false
+
+    if (lobbyReconnectTimer) {
+      clearTimeout(lobbyReconnectTimer)
+      lobbyReconnectTimer = null
+    }
+    if (lobbyPollTimer) {
+      clearInterval(lobbyPollTimer)
+      lobbyPollTimer = null
+    }
+    if (lobbyRefreshDebounce) {
+      clearTimeout(lobbyRefreshDebounce)
+      lobbyRefreshDebounce = null
+    }
+    if (lobbySocket) {
+      try {
+        lobbySocket.onopen = null
+        lobbySocket.onmessage = null
+        lobbySocket.onerror = null
+        lobbySocket.onclose = null
+        lobbySocket.close(1000, 'Lobby closed')
+      } catch {
+        // ignore
+      }
+      lobbySocket = null
+    }
+  }
+
+  loadHistory()
 
   return {
     // State
     currentRoom,
+    publicRooms,
+    permanentChats,
+    permanentVoices,
+    temporaryRooms,
     roomHistory,
+    guestAllowedRooms,
     isCreatingRoom,
     isJoiningRoom,
-    isLeavingRoom,
-    roomParticipants,
+    isLoadingRooms,
+    lobbyConnected,
 
     // Computed
     hasActiveRoom,
     currentRoomId,
     currentRoomCode,
-    participantCount,
-    canJoinRoom,
 
     // Actions
+    fetchPublicRooms,
+    lookupRoom,
     createRoom,
     joinRoom,
-    leaveRoom,
     getRoomInfo,
+    leaveRoom,
     deleteRoom,
-    updateParticipants,
-    addParticipant,
-    removeParticipant,
     addToHistory,
-    updateHistoryEntry,
     loadHistory,
-    saveHistoryToStorage,
     clearHistory,
     getRecentRooms,
-    searchHistory,
-    getRoomByCode,
-    validateRoomCode,
-    validateRoomUrl,
-    cleanup,
-    startHistoryAutoSave,
+    markGuestAllowed,
+    isGuestAllowed,
+    connectLobby,
+    disconnectLobby,
   }
 })

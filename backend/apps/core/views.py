@@ -1,16 +1,198 @@
-# apps/core/views.py - Core application views including health check
-from django.http import JsonResponse
-from django.views.decorators.http import require_http_methods
-from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
-from django.utils import timezone
-from django.db import connection
-from django.core.cache import cache
-from django.conf import settings
-from django.middleware.csrf import get_token
+# apps/core/views.py - Core application views including config, settings, and health check
 import logging
 import sys
+from datetime import timedelta
+
+from django.conf import settings
+from django.core.cache import cache
+from django.db import connection
+from django.http import JsonResponse
+from django.middleware.csrf import get_token
+from django.utils import timezone
+from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
+from django.views.decorators.http import require_http_methods
+from rest_framework import status
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny
+from rest_framework.response import Response
+
+from apps.core.models import SystemSettings
 
 logger = logging.getLogger(__name__)
+
+
+def _parse_bool(value, field_name):
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in ('true', '1', 'yes'):
+            return True
+        if lowered in ('false', '0', 'no'):
+            return False
+    raise ValueError(f"Invalid boolean value for {field_name}")
+
+
+@api_view(['GET'])
+@permission_classes([AllowAny])
+@csrf_exempt
+def public_config(request):
+    """
+    Public runtime configuration endpoint: GET /api/config/
+    Returns site name, auth requirement, room defaults, and WebRTC ICE servers.
+    """
+    try:
+        settings_obj = SystemSettings.get_settings()
+        return Response(settings_obj.to_public_config())
+    except Exception as e:
+        logger.error(f"Failed to load public config: {e}")
+        return Response(
+            {'error': 'Failed to load configuration'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+
+@api_view(['GET', 'PATCH'])
+@permission_classes([AllowAny])
+@csrf_exempt
+def system_settings_view(request):
+    """
+    Runtime settings management endpoint: GET/PATCH /api/settings/
+    Requires admin session authentication (`request.session['is_admin'] == True`).
+    """
+    try:
+        settings_obj = SystemSettings.get_settings()
+
+        if not request.session.get('is_admin'):
+            return Response(
+                {
+                    'error': 'Требуется пароль администратора',
+                    'code': 'ADMIN_REQUIRED',
+                },
+                status=status.HTTP_403_FORBIDDEN
+            )
+
+        if request.method == 'GET':
+            return Response(settings_obj.to_admin_dict())
+
+        # PATCH
+        data = request.data or {}
+
+        if 'site_name' in data:
+            site_name = str(data['site_name']).strip()
+            if not site_name:
+                return Response(
+                    {'error': 'Site name cannot be empty'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            settings_obj.site_name = site_name[:120]
+
+        if 'require_password' in data:
+            try:
+                settings_obj.require_password = _parse_bool(data['require_password'], 'require_password')
+            except ValueError as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if 'allow_public_rooms' in data:
+            try:
+                settings_obj.allow_public_rooms = _parse_bool(data['allow_public_rooms'], 'allow_public_rooms')
+            except ValueError as exc:
+                return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        if 'default_max_participants' in data:
+            try:
+                max_p = int(data['default_max_participants'])
+            except (TypeError, ValueError):
+                return Response(
+                    {'error': 'default_max_participants must be an integer'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            if not (2 <= max_p <= 30):
+                return Response(
+                    {'error': 'default_max_participants must be between 2 and 30'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            settings_obj.default_max_participants = max_p
+
+        if 'room_expiry_hours' in data:
+            try:
+                expiry_h = int(data['room_expiry_hours'])
+            except (TypeError, ValueError):
+                return Response(
+                    {'error': 'room_expiry_hours must be an integer'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            if not (1 <= expiry_h <= 720):
+                return Response(
+                    {'error': 'room_expiry_hours must be between 1 and 720'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            settings_obj.room_expiry_hours = expiry_h
+
+        if 'ice_servers_json' in data:
+            ice_val = data['ice_servers_json']
+            if ice_val is None or ice_val == '':
+                ice_val = []
+            if not isinstance(ice_val, list):
+                return Response(
+                    {'error': 'ice_servers_json must be a list of ICE server objects'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            validated_ice = []
+            for item in ice_val:
+                if not isinstance(item, dict) or not item.get('urls'):
+                    return Response(
+                        {'error': 'Each ICE server entry must be an object containing "urls"'},
+                        status=status.HTTP_400_BAD_REQUEST
+                    )
+                entry = {'urls': item['urls']}
+                if item.get('username'):
+                    entry['username'] = str(item['username'])
+                if item.get('credential'):
+                    entry['credential'] = str(item['credential'])
+                validated_ice.append(entry)
+            settings_obj.ice_servers_json = validated_ice
+
+        new_password = data.get('new_password')
+        if new_password is not None and str(new_password) != '':
+            raw_pwd = str(new_password)
+            if len(raw_pwd) < 4:
+                return Response(
+                    {'error': 'Password must be at least 4 characters long'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            settings_obj.set_password(raw_pwd)
+
+        new_admin_password = data.get('new_admin_password')
+        if new_admin_password is not None and str(new_admin_password) != '':
+            raw_admin_pwd = str(new_admin_password)
+            if len(raw_admin_pwd) < 4:
+                return Response(
+                    {'error': 'Admin password must be at least 4 characters long'},
+                    status=status.HTTP_400_BAD_REQUEST
+                )
+            settings_obj.set_admin_password(raw_admin_pwd)
+
+        settings_obj.save()
+
+        # Ensure current session stays authenticated if password was just enabled
+        if settings_obj.require_password and not request.session.get('authenticated'):
+            if not request.session.session_key:
+                request.session.create()
+            request.session['authenticated'] = True
+            request.session['auth_timestamp'] = timezone.now().isoformat()
+            request.session.save()
+
+        response_data = settings_obj.to_admin_dict()
+        response_data['success'] = True
+        return Response(response_data)
+
+    except Exception as e:
+        logger.error(f"System settings endpoint failed: {e}")
+        return Response(
+            {'error': 'Failed to process settings'},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
 
 
 @require_http_methods(["GET"])
@@ -24,7 +206,7 @@ def health_check(request):
         health_data = {
             'status': 'healthy',
             'timestamp': timezone.now().isoformat(),
-            'version': getattr(settings, 'VERSION', '1.0.0'),
+            'version': getattr(settings, 'VERSION', '2.0.0'),
             'environment': 'production' if not settings.DEBUG else 'development',
             'checks': {}
         }
@@ -48,14 +230,14 @@ def health_check(request):
             }
             overall_status = False
 
-        # Redis/Cache health check
+        # Cache health check
         try:
             cache.set('health_check', 'test', 30)
             cached_value = cache.get('health_check')
             if cached_value == 'test':
                 health_data['checks']['cache'] = {
                     'status': 'healthy',
-                    'message': 'Cache (Redis) connection successful'
+                    'message': 'Cache connection successful'
                 }
             else:
                 raise Exception("Cache test failed")
@@ -71,7 +253,7 @@ def health_check(request):
         try:
             import psutil
             memory_usage = psutil.virtual_memory().percent
-            cpu_usage = psutil.cpu_percent(interval=1)
+            cpu_usage = psutil.cpu_percent(interval=0.1)
             disk_usage = psutil.disk_usage('/').percent
 
             health_data['checks']['system'] = {
@@ -114,12 +296,8 @@ def health_check(request):
             }
             overall_status = False
 
-        # Update overall status
         health_data['status'] = 'healthy' if overall_status else 'unhealthy'
-
-        # Return appropriate HTTP status code
         status_code = 200 if overall_status else 503
-
         return JsonResponse(health_data, status=status_code)
 
     except Exception as e:
@@ -139,7 +317,6 @@ def system_info(request):
     System information endpoint for monitoring and debugging.
     Only available in DEBUG mode or to authenticated users.
     """
-    # Security check - only allow in development or for authenticated requests
     if not settings.DEBUG and not request.session.get('authenticated'):
         return JsonResponse({'error': 'Access denied'}, status=403)
 
@@ -154,7 +331,6 @@ def system_info(request):
             'middleware': list(settings.MIDDLEWARE),
         }
 
-        # Add more detailed info in DEBUG mode
         if settings.DEBUG:
             system_data.update({
                 'secret_key_length': len(settings.SECRET_KEY),
@@ -176,14 +352,10 @@ def system_info(request):
 @require_http_methods(["GET"])
 @csrf_exempt
 def metrics(request):
-    """
-    Basic metrics endpoint for monitoring.
-    """
+    """Basic metrics endpoint for monitoring."""
     try:
         from apps.core.models import RoomActivityLog
-        from datetime import timedelta
 
-        # Calculate basic metrics
         now = timezone.now()
         last_hour = now - timedelta(hours=1)
         last_day = now - timedelta(days=1)

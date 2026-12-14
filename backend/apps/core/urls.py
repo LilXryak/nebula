@@ -7,4 +7,6 @@ app_name = 'core'
 urlpatterns = [
     path('health/', views.health_check, name='health'),
     path('csrf/', views.get_csrf_token, name='csrf'),
+    path('config/', views.public_config, name='config'),
+    path('settings/', views.system_settings_view, name='settings'),
 ]

@@ -1,612 +1,433 @@
-<!-- src/components/VideoPreview.vue - Complete local video preview component -->
 <template>
-  <div class="relative">
-    <div class="video-container aspect-video max-w-2xl mx-auto">
-      <!-- Video Element -->
+  <div class="space-y-4">
+    <!-- Video preview container -->
+    <div
+      class="relative aspect-video w-full rounded-2xl overflow-hidden bg-slate-950 border border-slate-200/80 dark:border-white/10 shadow-inner"
+    >
       <video
         ref="videoRef"
         autoplay
-        muted
         playsinline
-        class="w-full h-full object-cover"
-        :class="{ mirror: shouldMirror }"
-      ></video>
+        muted
+        class="mirror w-full h-full object-cover transition-opacity duration-300"
+        :class="isCameraOn && hasVideoTrack ? 'opacity-100' : 'opacity-0'"
+      />
 
-      <!-- Overlay controls (show on hover) -->
+      <!-- Camera off / loading / error overlay -->
       <div
-        class="absolute inset-0 bg-black bg-opacity-0 hover:bg-opacity-30 transition-all duration-300 flex items-center justify-center opacity-0 hover:opacity-100"
-      >
-        <div class="flex space-x-4">
-          <!-- Video Toggle -->
-          <button
-            @click="toggleVideo"
-            :class="[
-              'control-button transform hover:scale-110 transition-transform',
-              webrtcStore.isVideoEnabled ? 'control-button-active' : 'control-button-inactive',
-            ]"
-            :title="webrtcStore.isVideoEnabled ? 'Turn off camera' : 'Turn on camera'"
-            :disabled="!webrtcStore.localStream"
-          >
-            <svg
-              v-if="webrtcStore.isVideoEnabled"
-              class="w-6 h-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
-              ></path>
-            </svg>
-            <svg v-else class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728L5.636 5.636m12.728 12.728L18 21l-1.5-1.5m-6.364-6.364L8.5 14.5 7 13l1.636-1.636"
-              ></path>
-            </svg>
-          </button>
-
-          <!-- Audio Toggle -->
-          <button
-            @click="toggleAudio"
-            :class="[
-              'control-button transform hover:scale-110 transition-transform',
-              webrtcStore.isAudioEnabled ? 'control-button-active' : 'control-button-inactive',
-            ]"
-            :title="webrtcStore.isAudioEnabled ? 'Mute microphone' : 'Unmute microphone'"
-            :disabled="!webrtcStore.localStream"
-          >
-            <svg
-              v-if="webrtcStore.isAudioEnabled"
-              class="w-6 h-6"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
-              ></path>
-            </svg>
-            <svg v-else class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1m0 0V7a3 3 0 013-3h8a3 3 0 013 3v2M4 9h1m11 0h5m-9 0a1 1 0 011-1v-1a1 1 0 011-1m-1 1v1a1 1 0 001 1M9 7h8a3 3 0 013 3v2"
-              ></path>
-            </svg>
-          </button>
-
-          <!-- Settings Button -->
-          <button
-            @click="showSettings = !showSettings"
-            class="control-button control-button-inactive transform hover:scale-110 transition-transform"
-            title="Video settings"
-          >
-            <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"
-              ></path>
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
-              ></path>
-            </svg>
-          </button>
-        </div>
-      </div>
-
-      <!-- No video placeholder -->
-      <div
-        v-if="!webrtcStore.hasLocalVideo || !webrtcStore.isVideoEnabled"
-        class="absolute inset-0 flex items-center justify-center bg-gray-800"
-      >
-        <div class="text-center">
-          <div
-            class="w-20 h-20 bg-gray-600 rounded-full flex items-center justify-center mx-auto mb-4 animate-pulse-slow"
-          >
-            <svg
-              class="w-10 h-10 text-gray-400"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-              ></path>
-            </svg>
-          </div>
-          <p class="text-gray-400 text-lg font-medium">
-            {{ !webrtcStore.hasLocalVideo ? 'No camera detected' : 'Camera is off' }}
-          </p>
-          <p class="text-gray-500 text-sm mt-2">
-            {{
-              !webrtcStore.hasLocalVideo
-                ? 'Check your camera connection'
-                : 'Click the camera button to turn on'
-            }}
-          </p>
-        </div>
-      </div>
-
-      <!-- Loading overlay -->
-      <div
-        v-if="isInitializing"
-        class="absolute inset-0 flex items-center justify-center bg-black bg-opacity-50"
-      >
-        <div class="text-center text-white">
-          <div
-            class="animate-spin rounded-full h-12 w-12 border-b-2 border-purple-500 mx-auto mb-4"
-          ></div>
-          <p class="text-lg font-medium">{{ loadingMessage }}</p>
-        </div>
-      </div>
-
-      <!-- Video quality indicator -->
-      <div
-        v-if="webrtcStore.hasLocalVideo && showQualityIndicator"
-        class="absolute top-4 right-4 flex items-center space-x-2 bg-black bg-opacity-50 px-3 py-2 rounded-lg text-white text-sm"
+        v-if="!isCameraOn || !hasVideoTrack || errorMessage"
+        class="absolute inset-0 flex flex-col items-center justify-center p-4 text-center bg-gradient-to-br from-slate-900 via-[#0f1424] to-slate-950"
       >
         <div
-          :class="[
-            'w-3 h-3 rounded-full',
-            videoQuality === 'high'
-              ? 'bg-purple-400'
-              : videoQuality === 'medium'
-                ? 'bg-yellow-400'
-                : 'bg-red-400',
-          ]"
+          v-if="isLoading"
+          class="w-10 h-10 rounded-full border-2 border-violet-500/30 border-t-violet-400 animate-spin mb-3"
         ></div>
-        <span>{{ videoQualityText }}</span>
-      </div>
-    </div>
-
-    <!-- Media access error -->
-    <div
-      v-if="mediaError"
-      class="mt-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-xl p-4 animate-fade-in"
-    >
-      <div class="flex">
-        <svg
-          class="w-5 h-5 text-yellow-400 mt-0.5 mr-3 flex-shrink-0"
-          fill="none"
-          stroke="currentColor"
-          viewBox="0 0 24 24"
+        <div
+          v-else
+          class="w-16 h-16 rounded-full flex items-center justify-center text-xl font-bold text-white shadow-lg mb-3"
+          :style="{ backgroundColor: globalStore.avatarColor || '#7c3aed' }"
         >
-          <path
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            stroke-width="2"
-            d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z"
-          ></path>
-        </svg>
-        <div class="flex-1">
-          <p class="text-sm text-yellow-800 dark:text-yellow-300 font-medium">
-            Camera access needed
-          </p>
-          <p class="text-sm text-yellow-700 dark:text-yellow-400 mt-1">{{ mediaError }}</p>
-          <div class="mt-3 flex space-x-3">
-            <button
-              @click="initializeMedia"
-              class="text-sm bg-yellow-100 hover:bg-yellow-200 dark:bg-yellow-800 dark:hover:bg-yellow-700 text-yellow-800 dark:text-yellow-200 px-3 py-1 rounded-md font-medium transition-colors"
-            >
-              Try again
-            </button>
-            <button
-              @click="showPermissionHelp = !showPermissionHelp"
-              class="text-sm text-yellow-600 dark:text-yellow-400 underline hover:no-underline"
-            >
-              Need help?
-            </button>
-          </div>
-
-          <!-- Permission help -->
-          <div
-            v-if="showPermissionHelp"
-            class="mt-3 p-3 bg-yellow-100 dark:bg-yellow-800/30 rounded-md"
-          >
-            <p class="text-sm text-yellow-700 dark:text-yellow-300 font-medium mb-2">
-              To enable camera access:
-            </p>
-            <ul class="text-xs text-yellow-600 dark:text-yellow-400 space-y-1">
-              <li>• Click the camera icon in your browser's address bar</li>
-              <li>• Select "Allow" when prompted for camera permission</li>
-              <li>• Refresh the page if needed</li>
-              <li>• Make sure no other app is using your camera</li>
-            </ul>
-          </div>
+          {{ initials }}
         </div>
-      </div>
-    </div>
 
-    <!-- Settings Panel -->
-    <div v-if="showSettings" class="mt-4 card p-4 animate-slide-up">
-      <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Video Settings</h3>
+        <p class="text-sm font-medium text-white">
+          <template v-if="isLoading">Подключаем камеру и микрофон...</template>
+          <template v-else-if="errorMessage">{{ errorMessage }}</template>
+          <template v-else>Камера выключена</template>
+        </p>
+        <p v-if="!isLoading && !errorMessage" class="text-xs text-slate-400 mt-1">
+          {{ globalStore.displayName || 'Участник' }}
+        </p>
 
-      <!-- Video Devices -->
-      <div v-if="videoDevices.length > 0" class="mb-4">
-        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
-          >Camera</label
-        >
-        <select v-model="selectedVideoDevice" @change="switchVideoDevice" class="input-field">
-          <option v-for="device in videoDevices" :key="device.deviceId" :value="device.deviceId">
-            {{ device.label || `Camera ${videoDevices.indexOf(device) + 1}` }}
-          </option>
-        </select>
-      </div>
-
-      <!-- Audio Devices -->
-      <div v-if="audioDevices.length > 0" class="mb-4">
-        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
-          >Microphone</label
-        >
-        <select v-model="selectedAudioDevice" @change="switchAudioDevice" class="input-field">
-          <option v-for="device in audioDevices" :key="device.deviceId" :value="device.deviceId">
-            {{ device.label || `Microphone ${audioDevices.indexOf(device) + 1}` }}
-          </option>
-        </select>
-      </div>
-
-      <!-- Video Quality Settings -->
-      <div class="mb-4">
-        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
-          >Video Quality</label
-        >
-        <select v-model="selectedQuality" @change="changeVideoQuality" class="input-field">
-          <option value="720p">HD (720p)</option>
-          <option value="480p">SD (480p)</option>
-          <option value="360p">Low (360p)</option>
-        </select>
-      </div>
-
-      <!-- Mirror Video -->
-      <div class="flex items-center justify-between">
-        <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Mirror video</label>
         <button
-          @click="shouldMirror = !shouldMirror"
-          :class="[
-            'relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2',
-            shouldMirror ? 'bg-purple-500' : 'bg-gray-200 dark:bg-gray-600',
-          ]"
+          v-if="errorMessage"
+          type="button"
+          @click="initMedia"
+          class="mt-3 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white transition"
         >
-          <span
-            :class="[
-              'inline-block h-4 w-4 transform rounded-full bg-white transition-transform',
-              shouldMirror ? 'translate-x-6' : 'translate-x-1',
-            ]"
-          ></span>
+          Попробовать снова
         </button>
       </div>
 
-      <!-- Close Settings -->
-      <div class="mt-4 flex justify-end">
-        <button @click="showSettings = false" class="btn-secondary px-4 py-2">Done</button>
+      <!-- Status pills top-left -->
+      <div class="absolute top-3 left-3 flex items-center gap-2">
+        <span
+          class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium backdrop-blur-md border"
+          :class="
+            isCameraOn && hasVideoTrack
+              ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/30'
+              : 'bg-slate-900/70 text-slate-300 border-white/10'
+          "
+        >
+          <span
+            class="w-1.5 h-1.5 rounded-full"
+            :class="isCameraOn && hasVideoTrack ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'"
+          ></span>
+          {{ isCameraOn && hasVideoTrack ? 'Камера активна' : 'Камера выкл.' }}
+        </span>
+      </div>
+
+      <!-- Quick controls overlay bottom-center -->
+      <div class="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-2.5">
+        <button
+          type="button"
+          @click="toggleMic"
+          class="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-xl border transition shadow-lg"
+          :class="
+            isMicOn
+              ? 'bg-slate-900/70 hover:bg-slate-800/85 text-white border-white/15'
+              : 'bg-rose-500/90 hover:bg-rose-500 text-white border-rose-400/40'
+          "
+          :title="isMicOn ? 'Выключить микрофон' : 'Включить микрофон'"
+        >
+          <svg v-if="isMicOn" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+          </svg>
+          <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          @click="toggleCamera"
+          class="w-10 h-10 rounded-full flex items-center justify-center backdrop-blur-xl border transition shadow-lg"
+          :class="
+            isCameraOn
+              ? 'bg-slate-900/70 hover:bg-slate-800/85 text-white border-white/15'
+              : 'bg-rose-500/90 hover:bg-rose-500 text-white border-rose-400/40'
+          "
+          :title="isCameraOn ? 'Выключить камеру' : 'Включить камеру'"
+        >
+          <svg v-if="isCameraOn" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+          </svg>
+          <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2zM3 3l18 18" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Live Audio Level Meter -->
+    <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-white/5 border border-slate-200/70 dark:border-white/10">
+      <div class="flex items-center justify-between text-xs mb-1.5">
+        <span class="font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+          <span
+            class="w-2 h-2 rounded-full transition-colors"
+            :class="audioLevel > 8 && isMicOn ? 'bg-cyan-400 shadow-sm shadow-cyan-400' : 'bg-slate-400'"
+          ></span>
+          Уровень микрофона
+        </span>
+        <span class="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+          {{ isMicOn ? `${Math.round(audioLevel)}%` : 'Выкл' }}
+        </span>
+      </div>
+      <div class="h-2 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+        <div
+          class="h-full rounded-full transition-[width] duration-75 bg-gradient-to-r from-violet-500 via-cyan-400 to-emerald-400"
+          :style="{ width: `${isMicOn ? Math.min(100, audioLevel) : 0}%` }"
+        ></div>
+      </div>
+    </div>
+
+    <!-- Device Selectors -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <div>
+        <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+          Камера
+        </label>
+        <select
+          v-model="selectedVideoId"
+          @change="handleDeviceChange"
+          class="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-white/90 dark:bg-slate-950/70 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500/60"
+        >
+          <option v-if="videoDevices.length === 0" value="">Камера не найдена</option>
+          <option v-for="(dev, idx) in videoDevices" :key="dev.deviceId" :value="dev.deviceId">
+            {{ dev.label || `Камера ${idx + 1}` }}
+          </option>
+        </select>
+      </div>
+
+      <div>
+        <label class="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+          Микрофон
+        </label>
+        <select
+          v-model="selectedAudioId"
+          @change="handleDeviceChange"
+          class="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-white/90 dark:bg-slate-950/70 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-violet-500/60"
+        >
+          <option v-if="audioDevices.length === 0" value="">Микрофон не найден</option>
+          <option v-for="(dev, idx) in audioDevices" :key="dev.deviceId" :value="dev.deviceId">
+            {{ dev.label || `Микрофон ${idx + 1}` }}
+          </option>
+        </select>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted, watch, computed } from 'vue'
-import { useWebRTCStore } from '../stores/webrtc'
-import { useMediaDevices } from '../composables/useMediaDevices'
-import { mediaService } from '../services/media'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { useGlobalStore } from '../stores/global'
 
-const webrtcStore = useWebRTCStore()
-const {
-  videoDevices,
-  audioDevices,
-  selectedVideoDevice,
-  selectedAudioDevice,
-  switchVideoDevice: switchVideo,
-  switchAudioDevice: switchAudio,
-} = useMediaDevices()
+const props = defineProps({
+  initialVideo: {
+    type: Boolean,
+    default: true,
+  },
+  initialAudio: {
+    type: Boolean,
+    default: true,
+  },
+})
 
-// Template refs
+const emit = defineEmits(['update:mediaState'])
+
+const globalStore = useGlobalStore()
+
 const videoRef = ref(null)
+const isLoading = ref(false)
+const errorMessage = ref('')
+const isCameraOn = ref(props.initialVideo)
+const isMicOn = ref(props.initialAudio)
+const hasVideoTrack = ref(false)
+const audioLevel = ref(0)
 
-// Reactive state
-const mediaError = ref('')
-const isInitializing = ref(false)
-const loadingMessage = ref('')
-const showPermissionHelp = ref(false)
-const showSettings = ref(false)
-const showQualityIndicator = ref(false)
-const shouldMirror = ref(true)
-const selectedQuality = ref('720p')
-const videoQuality = ref('high')
+const videoDevices = ref([])
+const audioDevices = ref([])
+const selectedVideoId = ref('')
+const selectedAudioId = ref('')
 
-// Computed
-const videoQualityText = computed(() => {
-  switch (videoQuality.value) {
-    case 'high':
-      return 'HD'
-    case 'medium':
-      return 'SD'
-    case 'low':
-      return 'Low'
-    default:
-      return 'Unknown'
-  }
+let currentStream = null
+let audioContext = null
+let analyser = null
+let sourceNode = null
+let rafId = null
+
+const initials = computed(() => {
+  const name = (globalStore.displayName || 'Участник').trim()
+  const parts = name.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
+  return name.slice(0, 2).toUpperCase() || 'У'
 })
 
-// Quality presets
-const qualityPresets = {
-  '720p': { width: 1280, height: 720 },
-  '480p': { width: 640, height: 480 },
-  '360p': { width: 480, height: 360 },
+const emitMediaState = () => {
+  emit('update:mediaState', {
+    video: isCameraOn.value,
+    audio: isMicOn.value,
+    videoDeviceId: selectedVideoId.value || undefined,
+    audioDeviceId: selectedAudioId.value || undefined,
+  })
 }
 
-// Methods
-const initializeMedia = async () => {
+const stopAudioAnalyser = () => {
+  if (rafId) {
+    cancelAnimationFrame(rafId)
+    rafId = null
+  }
+  if (sourceNode) {
+    try {
+      sourceNode.disconnect()
+    } catch {
+      // ignore
+    }
+    sourceNode = null
+  }
+  analyser = null
+  if (audioContext) {
+    audioContext.close().catch(() => {})
+    audioContext = null
+  }
+  audioLevel.value = 0
+}
+
+const startAudioAnalyser = (stream) => {
+  stopAudioAnalyser()
+  const audioTrack = stream?.getAudioTracks?.()[0]
+  if (!audioTrack) return
+
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
+  if (!AudioCtx) return
+
   try {
-    isInitializing.value = true
-    mediaError.value = ''
-    loadingMessage.value = 'Accessing camera and microphone...'
+    audioContext = new AudioCtx()
+    analyser = audioContext.createAnalyser()
+    analyser.fftSize = 256
+    analyser.smoothingTimeConstant = 0.75
+    sourceNode = audioContext.createMediaStreamSource(new MediaStream([audioTrack]))
+    sourceNode.connect(analyser)
 
-    const result = await webrtcStore.initializeLocalMedia()
+    const dataArray = new Uint8Array(analyser.frequencyBinCount)
 
-    if (!result.success) {
-      mediaError.value = result.error
-      showQualityIndicator.value = false
-    } else {
-      showQualityIndicator.value = true
-      detectVideoQuality()
+    const tick = () => {
+      if (!analyser) return
+      analyser.getByteTimeDomainData(dataArray)
+      let sum = 0
+      for (let i = 0; i < dataArray.length; i++) {
+        const v = (dataArray[i] - 128) / 128
+        sum += v * v
+      }
+      const rms = Math.sqrt(sum / dataArray.length)
+      const normalized = Math.min(100, Math.round(rms * 320))
+      audioLevel.value = isMicOn.value ? normalized : 0
+      rafId = requestAnimationFrame(tick)
     }
-  } catch (error) {
-    console.error('Failed to initialize media:', error)
-    mediaError.value = 'Failed to access camera or microphone'
-  } finally {
-    isInitializing.value = false
+
+    rafId = requestAnimationFrame(tick)
+  } catch {
+    // Web Audio API unavailable or blocked
   }
 }
 
-const toggleVideo = () => {
-  webrtcStore.toggleVideo()
-  if (webrtcStore.isVideoEnabled) {
-    detectVideoQuality()
+const stopStream = () => {
+  stopAudioAnalyser()
+  if (currentStream) {
+    currentStream.getTracks().forEach((t) => t.stop())
+    currentStream = null
   }
+  if (videoRef.value) {
+    videoRef.value.srcObject = null
+  }
+  hasVideoTrack.value = false
 }
 
-const toggleAudio = () => {
-  webrtcStore.toggleAudio()
-}
-
-const switchVideoDevice = async () => {
+const loadDevices = async () => {
+  if (!navigator.mediaDevices?.enumerateDevices) return
   try {
-    if (selectedVideoDevice.value) {
-      loadingMessage.value = 'Switching camera...'
-      isInitializing.value = true
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    videoDevices.value = devices.filter((d) => d.kind === 'videoinput')
+    audioDevices.value = devices.filter((d) => d.kind === 'audioinput')
 
-      // Stop current stream
-      if (webrtcStore.localStream) {
-        webrtcStore.localStream.getVideoTracks().forEach((track) => track.stop())
-      }
-
-      // Create new stream with selected device
-      const constraints = {
-        video: {
-          deviceId: selectedVideoDevice.value,
-          ...qualityPresets[selectedQuality.value],
-        },
-        audio: selectedAudioDevice.value
-          ? {
-              deviceId: selectedAudioDevice.value,
-            }
-          : true,
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia(constraints)
-      webrtcStore.localStream = stream
-
-      detectVideoQuality()
+    if (!selectedVideoId.value && videoDevices.value.length > 0) {
+      selectedVideoId.value = videoDevices.value[0].deviceId
     }
-  } catch (error) {
-    console.error('Failed to switch video device:', error)
-    mediaError.value = 'Failed to switch camera'
-  } finally {
-    isInitializing.value = false
+    if (!selectedAudioId.value && audioDevices.value.length > 0) {
+      selectedAudioId.value = audioDevices.value[0].deviceId
+    }
+  } catch {
+    // ignore enumeration error
   }
 }
 
-const switchAudioDevice = async () => {
+const initMedia = async () => {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    errorMessage.value = 'Браузер не поддерживает доступ к камере и микрофону (требуется HTTPS или localhost)'
+    return
+  }
+
+  isLoading.value = true
+  errorMessage.value = ''
+  stopStream()
+
+  const videoConstraint = selectedVideoId.value
+    ? { deviceId: { ideal: selectedVideoId.value }, width: { ideal: 1280 }, height: { ideal: 720 } }
+    : { width: { ideal: 1280 }, height: { ideal: 720 } }
+
+  const audioConstraint = selectedAudioId.value
+    ? { deviceId: { ideal: selectedAudioId.value }, echoCancellation: true, noiseSuppression: true }
+    : { echoCancellation: true, noiseSuppression: true }
+
   try {
-    if (selectedAudioDevice.value) {
-      loadingMessage.value = 'Switching microphone...'
-      isInitializing.value = true
-
-      // Similar logic for audio device switching
-      if (webrtcStore.localStream) {
-        webrtcStore.localStream.getAudioTracks().forEach((track) => track.stop())
+    currentStream = await navigator.mediaDevices.getUserMedia({
+      video: videoConstraint,
+      audio: audioConstraint,
+    })
+  } catch (err) {
+    // Fallback: try audio-only if camera missing
+    try {
+      currentStream = await navigator.mediaDevices.getUserMedia({
+        video: false,
+        audio: audioConstraint,
+      })
+      isCameraOn.value = false
+    } catch (audioErr) {
+      if (err?.name === 'NotAllowedError' || audioErr?.name === 'NotAllowedError') {
+        errorMessage.value = 'Доступ к камере и микрофону запрещён в настройках браузера'
+      } else if (err?.name === 'NotFoundError') {
+        errorMessage.value = 'Камера и микрофон не обнаружены'
+      } else {
+        errorMessage.value = 'Не удалось получить доступ к медиаустройствам'
       }
-
-      const constraints = {
-        video: selectedVideoDevice.value
-          ? {
-              deviceId: selectedVideoDevice.value,
-              ...qualityPresets[selectedQuality.value],
-            }
-          : true,
-        audio: {
-          deviceId: selectedAudioDevice.value,
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia(constraints)
-      webrtcStore.localStream = stream
-    }
-  } catch (error) {
-    console.error('Failed to switch audio device:', error)
-    mediaError.value = 'Failed to switch microphone'
-  } finally {
-    isInitializing.value = false
-  }
-}
-
-const changeVideoQuality = async () => {
-  try {
-    if (webrtcStore.localStream && selectedQuality.value) {
-      loadingMessage.value = 'Changing video quality...'
-      isInitializing.value = true
-
-      const videoTrack = webrtcStore.localStream.getVideoTracks()[0]
-      if (videoTrack) {
-        const constraints = qualityPresets[selectedQuality.value]
-        await videoTrack.applyConstraints(constraints)
-        detectVideoQuality()
-      }
-    }
-  } catch (error) {
-    console.error('Failed to change video quality:', error)
-    mediaError.value = 'Failed to change video quality'
-  } finally {
-    isInitializing.value = false
-  }
-}
-
-const detectVideoQuality = () => {
-  if (!webrtcStore.localStream) return
-
-  const videoTrack = webrtcStore.localStream.getVideoTracks()[0]
-  if (videoTrack) {
-    const settings = videoTrack.getSettings()
-    const width = settings.width || 0
-
-    if (width >= 1280) {
-      videoQuality.value = 'high'
-    } else if (width >= 640) {
-      videoQuality.value = 'medium'
-    } else {
-      videoQuality.value = 'low'
+      isLoading.value = false
+      await loadDevices()
+      emitMediaState()
+      return
     }
   }
-}
 
-const handlePermissionDenied = () => {
-  mediaError.value =
-    'Camera and microphone access denied. Please allow permissions in your browser settings and refresh the page.'
-  showPermissionHelp.value = true
-}
+  const vTracks = currentStream.getVideoTracks()
+  const aTracks = currentStream.getAudioTracks()
 
-const checkMediaPermissions = async () => {
-  try {
-    const permissions = await mediaService.checkMediaPermissions()
-    if (permissions.camera === 'denied' || permissions.microphone === 'denied') {
-      handlePermissionDenied()
-    }
-  } catch (error) {
-    console.warn('Could not check media permissions:', error)
+  hasVideoTrack.value = vTracks.length > 0
+  vTracks.forEach((t) => {
+    t.enabled = isCameraOn.value
+  })
+  aTracks.forEach((t) => {
+    t.enabled = isMicOn.value
+  })
+
+  if (videoRef.value) {
+    videoRef.value.srcObject = currentStream
   }
+
+  await loadDevices()
+
+  // Sync currently active track deviceIds
+  const activeVideoSettings = vTracks[0]?.getSettings?.()
+  if (activeVideoSettings?.deviceId) selectedVideoId.value = activeVideoSettings.deviceId
+  const activeAudioSettings = aTracks[0]?.getSettings?.()
+  if (activeAudioSettings?.deviceId) selectedAudioId.value = activeAudioSettings.deviceId
+
+  startAudioAnalyser(currentStream)
+  isLoading.value = false
+  emitMediaState()
 }
 
-// Watch for local stream changes
+const toggleCamera = () => {
+  isCameraOn.value = !isCameraOn.value
+  if (currentStream) {
+    currentStream.getVideoTracks().forEach((t) => {
+      t.enabled = isCameraOn.value
+    })
+  }
+  emitMediaState()
+}
+
+const toggleMic = () => {
+  isMicOn.value = !isMicOn.value
+  if (currentStream) {
+    currentStream.getAudioTracks().forEach((t) => {
+      t.enabled = isMicOn.value
+    })
+  }
+  if (!isMicOn.value) audioLevel.value = 0
+  emitMediaState()
+}
+
+const handleDeviceChange = () => {
+  initMedia()
+}
+
 watch(
-  () => webrtcStore.localStream,
-  (newStream) => {
-    if (videoRef.value && newStream) {
-      videoRef.value.srcObject = newStream
+  () => [props.initialVideo, props.initialAudio],
+  ([v, a]) => {
+    isCameraOn.value = v
+    isMicOn.value = a
+    if (currentStream) {
+      currentStream.getVideoTracks().forEach((t) => (t.enabled = v))
+      currentStream.getAudioTracks().forEach((t) => (t.enabled = a))
     }
-  },
-  { immediate: true },
+  }
 )
 
-// Watch for video enabled changes
-watch(
-  () => webrtcStore.isVideoEnabled,
-  (enabled) => {
-    if (enabled) {
-      detectVideoQuality()
-    }
-  },
-)
-
-// Lifecycle
-onMounted(async () => {
-  await initializeMedia()
-  await checkMediaPermissions()
-
-  // Show quality indicator after 2 seconds
-  setTimeout(() => {
-    if (webrtcStore.hasLocalVideo) {
-      showQualityIndicator.value = true
-    }
-  }, 2000)
+onMounted(() => {
+  initMedia()
 })
 
-onUnmounted(() => {
-  // Cleanup is handled by the WebRTC store
+onBeforeUnmount(() => {
+  stopStream()
 })
 </script>
-
-<style scoped>
-.mirror {
-  transform: scaleX(-1);
-}
-
-.video-container {
-  position: relative;
-  overflow: hidden;
-}
-
-.control-button {
-  transition: all 0.2s ease-in-out;
-}
-
-.control-button:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  transform: none !important;
-}
-
-/* Custom animations */
-@keyframes pulse-slow {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-.animate-pulse-slow {
-  animation: pulse-slow 3s ease-in-out infinite;
-}
-
-/* Custom scrollbar for settings */
-.settings-scroll::-webkit-scrollbar {
-  width: 4px;
-}
-
-.settings-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.settings-scroll::-webkit-scrollbar-thumb {
-  background: rgba(156, 163, 175, 0.5);
-  border-radius: 2px;
-}
-
-.settings-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(156, 163, 175, 0.7);
-}
-</style>

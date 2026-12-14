@@ -1,1007 +1,1669 @@
-<!-- src/components/VideoCall.vue - Complete main video call component -->
 <template>
-  <div class="min-h-screen bg-black flex flex-col">
-    <!-- Header -->
-    <header
-      class="bg-gray-900 text-white p-4 flex items-center justify-between z-10 safe-area-inset"
-    >
-      <div class="flex items-center space-x-4">
-        <h1 class="text-lg font-medium">Room {{ roomInfo?.short_code }}</h1>
-        <div class="flex items-center space-x-2 text-sm text-gray-300">
-          <div :class="['w-2 h-2 rounded-full animate-pulse', connectionStatusColor]"></div>
-          <span>{{ connectionStatusText }}</span>
-        </div>
-      </div>
+  <div
+    class="nebula-bg relative overflow-hidden flex flex-col bg-slate-50 dark:bg-[#070913] text-slate-900 dark:text-white select-none"
+    :class="embedded ? 'h-full w-full' : 'h-screen w-screen'"
+  >
+    <!-- Subtle ambient aurora -->
+    <div class="pointer-events-none absolute inset-0 overflow-hidden">
+      <div class="absolute -top-44 -left-32 w-[30rem] h-[30rem] rounded-full bg-violet-600/15 blur-[130px]"></div>
+      <div class="absolute -bottom-44 -right-32 w-[28rem] h-[28rem] rounded-full bg-cyan-500/15 blur-[130px]"></div>
+    </div>
 
-      <div class="flex items-center space-x-4">
-        <!-- Call duration -->
-        <div v-if="callDuration > 0" class="text-sm text-gray-300 font-mono">
-          {{ utils.formatDuration(callDuration) }}
-        </div>
-
-        <!-- Participants count -->
-        <div class="flex items-center space-x-1 text-sm text-gray-300">
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M12 4.354a4 4 0 110 5.292M15 21H3v-1a6 6 0 0112 0v1zm0 0h6v-1a6 6 0 00-9-5.197m13.5-9a2.5 2.5 0 11-5 0 2.5 2.5 0 015 0z"
-            ></path>
-          </svg>
-          <span>{{ participantCount }}</span>
-        </div>
-
-        <!-- Menu button -->
-        <button
-          @click="showMenu = !showMenu"
-          class="p-2 hover:bg-gray-800 rounded-full transition-colors relative"
-        >
-          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z"
-            ></path>
-          </svg>
-
-          <!-- Dropdown menu -->
-          <div
-            v-if="showMenu"
-            v-click-outside="() => (showMenu = false)"
-            class="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-lg shadow-xl border border-gray-200 dark:border-gray-700 py-2 z-50"
-          >
+    <!-- ========================================================= -->
+    <!-- MODE 1: GROUP CHAT MODE (!webrtcStore.isInMediaCall)      -->
+    <!-- ========================================================= -->
+    <template v-if="!webrtcStore.isInMediaCall && !embedded">
+      <!-- Top Bar for Standalone Chat Mode -->
+      <header class="relative z-20 shrink-0 px-4 sm:px-6 py-3 bg-white/80 dark:bg-[#0f1424]/85 backdrop-blur-2xl border-b border-slate-200/80 dark:border-white/10">
+        <div class="flex items-center justify-between gap-3">
+          <div class="flex items-center gap-3 min-w-0">
             <button
-              @click="shareRoom"
-              class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center space-x-2"
+              type="button"
+              @click="leaveRoomCompletely"
+              class="p-2 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 transition shrink-0"
+              title="Вернуться на главную"
             >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.367 2.684 3 3 0 00-5.367-2.684z"
-                ></path>
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 19l-7-7m0 0l7-7m-7 7h18" />
               </svg>
-              <span>Share room</span>
             </button>
+
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h1 class="text-base sm:text-lg font-bold truncate">
+                  {{ roomTitle }}
+                </h1>
+                <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/25 shrink-0">
+                  Групповой чат
+                </span>
+              </div>
+              <div class="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+                <span class="inline-flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full" :class="wsStatusDotClass"></span>
+                  {{ wsStatusLabel }}
+                </span>
+                <span>·</span>
+                <span>{{ webrtcStore.totalParticipantCount }} уч.</span>
+                <button
+                  v-if="roomCode"
+                  type="button"
+                  @click="copyRoomCode"
+                  class="hidden sm:inline-flex items-center gap-1 font-mono px-1.5 py-0.5 rounded bg-slate-200/70 dark:bg-white/10 hover:text-violet-500 transition"
+                  title="Копировать код"
+                >
+                  {{ roomCode }}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-2 shrink-0">
             <button
-              @click="showStats = !showStats"
-              class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 flex items-center space-x-2"
+              type="button"
+              :disabled="isStartingCall"
+              @click="startMediaCall(true, true)"
+              class="px-3.5 sm:px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-white shadow-lg transition flex items-center gap-2 disabled:opacity-60"
+              :class="
+                webrtcStore.activeCallParticipants.length > 0
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 shadow-emerald-500/30 animate-pulse'
+                  : 'bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 shadow-violet-600/30'
+              "
             >
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"
-                ></path>
+              <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
               </svg>
-              <span>Connection stats</span>
+              <span v-if="webrtcStore.activeCallParticipants.length > 0">
+                Присоединиться к звонку ({{ webrtcStore.activeCallParticipants.length }} уч.)
+              </span>
+              <span v-else class="hidden sm:inline">Начать видео/аудио звонок</span>
+              <span v-if="webrtcStore.activeCallParticipants.length === 0" class="sm:hidden">Звонок</span>
             </button>
-            <div class="border-t border-gray-200 dark:border-gray-600 my-2"></div>
+
             <button
-              @click="handleEndCall"
-              class="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 flex items-center space-x-2"
+              type="button"
+              :disabled="isStartingCall"
+              @click="startMediaCall(false, true)"
+              class="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-200/80 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 text-slate-800 dark:text-white transition"
+              title="Войти только с микрофоном"
             >
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M16 8l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 3l18 18"
-                ></path>
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
               </svg>
-              <span>End call</span>
+              Аудио
+            </button>
+
+            <button
+              type="button"
+              @click="openInviteModal"
+              class="p-2 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 transition"
+              title="Пригласить участников"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z" />
+              </svg>
+            </button>
+
+            <button
+              type="button"
+              @click="showMobileParticipants = !showMobileParticipants"
+              class="lg:hidden relative p-2 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 transition"
+              title="Участники"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+              </svg>
+              <span class="absolute -top-1 -right-1 px-1.5 min-w-[18px] h-[18px] rounded-full bg-violet-600 text-white text-[10px] font-bold flex items-center justify-center">
+                {{ webrtcStore.totalParticipantCount }}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              @click="globalStore.toggleTheme()"
+              class="hidden sm:inline-flex p-2 rounded-xl bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 transition"
+              title="Сменить тему"
+            >
+              <svg v-if="globalStore.theme === 'dark'" class="w-5 h-5 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+              </svg>
+              <svg v-else class="w-5 h-5 text-violet-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+              </svg>
             </button>
           </div>
+        </div>
+      </header>
+
+      <div
+        v-if="webrtcStore.activeCallParticipants.length > 0"
+        class="relative z-10 px-4 sm:px-6 py-2.5 bg-gradient-to-r from-emerald-500/15 via-cyan-500/15 to-violet-500/15 border-b border-emerald-500/25 flex items-center justify-between gap-3"
+      >
+        <div class="flex items-center gap-2.5 text-xs sm:text-sm font-medium text-emerald-800 dark:text-emerald-200">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping"></span>
+          <span>
+            В комнате идёт звонок — участников в эфире: {{ webrtcStore.activeCallParticipants.length }}
+          </span>
+        </div>
+        <button
+          type="button"
+          @click="startMediaCall(true, true)"
+          class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500 hover:bg-emerald-400 text-white shadow transition shrink-0"
+        >
+          Подключиться
         </button>
       </div>
-    </header>
 
-    <!-- Video Container -->
-    <div class="flex-1 relative overflow-hidden">
-      <!-- Remote Video (main) -->
-      <div v-if="webrtcStore.hasRemoteVideo" class="absolute inset-0">
-        <video
-          ref="remoteVideoRef"
-          autoplay
-          playsinline
-          class="w-full h-full object-cover"
-          @loadedmetadata="onRemoteVideoLoaded"
-        ></video>
+      <div class="relative z-10 flex-1 flex min-h-0 overflow-hidden">
+        <div class="flex-1 min-w-0 h-full">
+          <ChatPanel :full-mode="true" :show-header="true" :room-id="effectiveRoomId" :room-name="roomTitle" />
+        </div>
 
-        <!-- Remote video overlay info -->
+        <div class="hidden lg:block w-80 shrink-0 h-full">
+          <ParticipantsPanel :show-close="false" />
+        </div>
+
         <div
-          v-if="showVideoInfo"
-          class="absolute top-4 left-4 bg-black bg-opacity-50 px-3 py-2 rounded-lg text-white text-sm"
+          v-if="showMobileParticipants"
+          class="lg:hidden fixed inset-0 z-40 flex justify-end bg-slate-950/60 backdrop-blur-sm"
+          @click.self="showMobileParticipants = false"
         >
-          <p>{{ remoteVideoInfo }}</p>
+          <div class="w-80 max-w-[85vw] h-full">
+            <ParticipantsPanel :show-close="true" @close="showMobileParticipants = false" />
+          </div>
         </div>
       </div>
+    </template>
 
-      <!-- No remote video placeholder -->
-      <div
-        v-else
-        class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-gray-800 to-gray-900"
-      >
-        <div class="text-center text-white max-w-md mx-auto p-8">
-          <div
-            class="w-32 h-32 bg-gray-700 rounded-full flex items-center justify-center mx-auto mb-6 animate-bounce-gentle"
-          >
-            <svg
-              class="w-16 h-16 text-gray-500"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"
-              ></path>
+    <!-- ========================================================= -->
+    <!-- MODE 2: VIDEO / VOICE CALL STAGE                          -->
+    <!-- ========================================================= -->
+    <template v-else>
+      <!-- Top Bar for Video Call -->
+      <header class="relative z-20 shrink-0 h-14 px-3 sm:px-5 flex items-center justify-between gap-3 bg-white/80 dark:bg-[#070913]/80 backdrop-blur-xl border-b border-slate-200/70 dark:border-white/10">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-violet-600 to-cyan-500 flex items-center justify-center shrink-0 shadow">
+            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
             </svg>
           </div>
-          <h3 class="text-xl font-medium mb-2">{{ waitingMessage }}</h3>
-          <p class="text-gray-400 mb-4">Share the room code to invite someone:</p>
-          <div class="bg-gray-800 px-4 py-3 rounded-xl">
-            <p class="font-mono font-bold text-2xl tracking-wider text-purple-400">
-              {{ roomInfo?.short_code }}
-            </p>
+          <div class="min-w-0">
+            <h1 class="text-sm sm:text-base font-bold truncate leading-tight">
+              {{ roomTitle }}
+            </h1>
+            <div class="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+              <span class="inline-flex items-center gap-1">
+                <span class="w-1.5 h-1.5 rounded-full" :class="wsStatusDotClass"></span>
+                {{ wsStatusLabel }}
+              </span>
+              <span>·</span>
+              <span class="font-mono">{{ formattedCallDuration }}</span>
+            </div>
           </div>
+        </div>
+
+        <div class="flex items-center gap-2">
           <button
+            v-if="roomCode"
+            type="button"
             @click="copyRoomCode"
-            class="mt-4 bg-purple-500 hover:bg-purple-600 text-white px-6 py-2 rounded-lg transition-colors inline-flex items-center space-x-2"
+            class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-mono font-semibold bg-slate-200/70 dark:bg-white/10 hover:bg-violet-500/20 text-slate-800 dark:text-slate-100 border border-slate-300/60 dark:border-white/10 transition"
+            title="Нажмите, чтобы скопировать код комнаты"
           >
-            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"
-              ></path>
+            <span>{{ roomCode }}</span>
+            <svg class="w-3.5 h-3.5 opacity-70" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
             </svg>
-            <span>{{ roomCodeCopied ? 'Copied!' : 'Copy Code' }}</span>
+          </button>
+
+          <button
+            v-if="!embedded"
+            type="button"
+            @click="switchToChatOnly"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-200/70 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-800 dark:text-slate-100 transition"
+            title="Выйти из видеозвонка, но остаться в чате комнаты"
+          >
+            В чат
+          </button>
+
+          <button
+            v-if="!embedded"
+            type="button"
+            @click="globalStore.toggleTheme()"
+            class="p-2 rounded-xl bg-slate-200/70 dark:bg-white/10 hover:bg-slate-200 dark:hover:bg-white/15 text-slate-700 dark:text-slate-200 transition"
+            aria-label="Переключить тему"
+          >
+            <svg v-if="globalStore.theme === 'dark'" class="w-4 h-4 text-amber-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364 6.364l-.707-.707M6.343 6.343l-.707-.707m12.728 0l-.707.707M6.343 17.657l-.707.707M16 12a4 4 0 11-8 0 4 4 0 018 0z" />
+            </svg>
+            <svg v-else class="w-4 h-4 text-violet-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+            </svg>
           </button>
         </div>
-      </div>
+      </header>
 
-      <!-- Local Video (picture-in-picture) -->
-      <div
-        v-if="webrtcStore.hasLocalVideo"
-        :class="[
-          'absolute z-20 rounded-xl overflow-hidden shadow-2xl transition-all duration-300 cursor-pointer border-2',
-          localVideoSize === 'small'
-            ? 'w-32 h-24 bottom-4 right-4'
-            : localVideoSize === 'large'
-              ? 'w-64 h-48 bottom-4 right-4'
-              : 'w-48 h-36 bottom-4 right-4',
-          webrtcStore.isVideoEnabled ? 'border-purple-400' : 'border-gray-600',
-        ]"
-        @click="toggleLocalVideoSize"
-      >
-        <video
-          ref="localVideoRef"
-          autoplay
-          muted
-          playsinline
-          class="w-full h-full object-cover"
-          :class="{ mirror: shouldMirrorLocal }"
-        ></video>
-
-        <!-- Local video controls overlay -->
-        <div
-          class="absolute inset-0 bg-black bg-opacity-0 hover:bg-opacity-30 transition-opacity flex items-center justify-center opacity-0 hover:opacity-100"
-        >
-          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M4 8V4m0 0h4M4 4l5 5m11-5v4m0-4h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5v-4m0 4h-4m4 0l-5-5"
-            ></path>
-          </svg>
-        </div>
-
-        <!-- Muted indicator -->
-        <div
-          v-if="!webrtcStore.isAudioEnabled"
-          class="absolute bottom-2 left-2 bg-red-500 rounded-full p-1"
-        >
-          <svg class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1m0 0V7a3 3 0 013-3h8a3 3 0 013 3v2M4 9h1m11 0h5m-9 0a1 1 0 011-1v-1a1 1 0 011-1m-1 1v1a1 1 0 001 1M9 7h8a3 3 0 013 3v2"
-            ></path>
-          </svg>
-        </div>
-
-        <!-- Camera off indicator -->
-        <div
-          v-if="!webrtcStore.isVideoEnabled"
-          class="absolute inset-0 bg-gray-800 flex items-center justify-center"
-        >
-          <svg class="w-8 h-8 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728L5.636 5.636"
-            ></path>
-          </svg>
-        </div>
-      </div>
-
-      <!-- Connection quality indicator -->
-      <div
-        v-if="connectionStats && showConnectionQuality"
-        class="absolute top-4 right-4 bg-black bg-opacity-50 px-3 py-2 rounded-lg text-white text-sm z-10"
-      >
-        <div class="flex items-center space-x-2">
-          <div
-            :class="[
-              'w-3 h-3 rounded-full',
-              connectionQuality >= 80
-                ? 'bg-purple-400'
-                : connectionQuality >= 50
-                  ? 'bg-yellow-400'
-                  : 'bg-red-400',
-            ]"
-          ></div>
-          <span>{{ connectionQualityText }}</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Controls -->
-    <div class="bg-gray-900 p-6 safe-area-inset">
-      <div class="max-w-md mx-auto flex items-center justify-center space-x-6">
-        <!-- Toggle Audio -->
-        <button
-          @click="webrtcStore.toggleAudio"
-          :class="[
-            'control-button',
-            webrtcStore.isAudioEnabled ? 'control-button-active' : 'control-button-danger',
-          ]"
-          :title="webrtcStore.isAudioEnabled ? 'Mute microphone' : 'Unmute microphone'"
-        >
-          <svg
-            v-if="webrtcStore.isAudioEnabled"
-            class="w-6 h-6"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"
-            ></path>
-          </svg>
-          <svg v-else class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1m0 0V7a3 3 0 013-3h8a3 3 0 013 3v2M4 9h1m11 0h5m-9 0a1 1 0 011-1v-1a1 1 0 011-1m-1 1v1a1 1 0 001 1M9 7h8a3 3 0 013 3v2"
-            ></path>
-          </svg>
-        </button>
-
-        <!-- Toggle Video -->
-        <button
-          @click="webrtcStore.toggleVideo"
-          :class="[
-            'control-button',
-            webrtcStore.isVideoEnabled ? 'control-button-active' : 'control-button-danger',
-          ]"
-          :title="webrtcStore.isVideoEnabled ? 'Turn off camera' : 'Turn on camera'"
-        >
-          <svg
-            v-if="webrtcStore.isVideoEnabled"
-            class="w-6 h-6"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"
-            ></path>
-          </svg>
-          <svg v-else class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728L5.636 5.636m12.728 12.728L18 21l-1.5-1.5m-6.364-6.364L8.5 14.5 7 13l1.636-1.636m0 0L9 10.5"
-            ></path>
-          </svg>
-        </button>
-
-        <!-- Share Room -->
-        <button
-          @click="shareRoom"
-          class="control-button control-button-inactive"
-          title="Share room"
-        >
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.367 2.684 3 3 0 00-5.367-2.684z"
-            ></path>
-          </svg>
-        </button>
-
-        <!-- End Call -->
-        <button
-          @click="handleEndCall"
-          class="control-button control-button-danger bg-red-500 hover:bg-red-600"
-          title="End call"
-        >
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M16 8l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M3 3l18 18"
-            ></path>
-          </svg>
-        </button>
-      </div>
-
-      <!-- Connection status message -->
-      <div v-if="connectionMessage" class="mt-4 text-center text-sm text-gray-400">
-        {{ connectionMessage }}
-      </div>
-    </div>
-
-    <!-- Share Modal -->
-    <Teleport to="body">
-      <div
-        v-if="showShareModal"
-        class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-        @click="showShareModal = false"
-      >
-        <div class="card w-full max-w-md p-6 animate-slide-up" @click.stop>
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">Share Room</h3>
-
-          <div class="space-y-4">
-            <div>
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
-                >Room Code</label
-              >
-              <div class="flex items-center space-x-2">
-                <input
-                  :value="roomInfo?.short_code"
-                  readonly
-                  class="input-field flex-1 font-mono text-center text-lg tracking-wider"
-                />
-                <button @click="copyRoomCode" class="btn-secondary px-4 py-3 min-w-[70px]">
-                  {{ roomCodeCopied ? 'Copied!' : 'Copy' }}
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
-                >Room Link</label
-              >
-              <div class="flex items-center space-x-2">
-                <input :value="roomLink" readonly class="input-field flex-1 text-sm" />
-                <button @click="copyRoomLink" class="btn-secondary px-4 py-3 min-w-[70px]">
-                  {{ roomLinkCopied ? 'Copied!' : 'Copy' }}
-                </button>
-              </div>
-            </div>
-
-            <!-- QR Code (if available) -->
-            <div v-if="qrCodeUrl" class="text-center">
-              <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2"
-                >QR Code</label
-              >
-              <div class="inline-block p-3 bg-white rounded-lg">
-                <img :src="qrCodeUrl" alt="Room QR Code" class="w-32 h-32" />
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-6 flex justify-end">
-            <button @click="showShareModal = false" class="btn-primary px-6 py-2">Close</button>
-          </div>
-        </div>
-      </div>
-    </Teleport>
-
-    <!-- Connection Stats Modal -->
-    <Teleport to="body">
-      <div
-        v-if="showStats"
-        class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-        @click="showStats = false"
-      >
-        <div class="card w-full max-w-lg p-6 animate-slide-up max-h-96 overflow-y-auto" @click.stop>
-          <h3 class="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-            Connection Statistics
-          </h3>
-
-          <div v-if="connectionStats" class="space-y-4 text-sm">
-            <!-- Overall Quality -->
+      <!-- Main Call Area + Right Side Panel -->
+      <div class="relative z-10 flex-1 flex min-h-0 overflow-hidden">
+        <!-- Video Stage (pb-24 sm:pb-24 keeps tiles clear of Control Dock!) -->
+        <div class="relative flex-1 min-w-0 h-full flex flex-col p-3 sm:p-4 pb-24 sm:pb-24 overflow-hidden">
+          <!-- PIN / SPOTLIGHT LAYOUT -->
+          <div v-if="pinnedTile" class="flex-1 min-h-0 flex flex-col lg:flex-row gap-3">
+            <!-- Spotlight Stage -->
             <div
-              class="flex justify-between items-center p-3 bg-gray-50 dark:bg-gray-800 rounded-lg"
+              class="relative flex-1 min-h-0 rounded-2xl overflow-hidden bg-slate-900 border transition-all duration-200 shadow-2xl group"
+              :class="
+                pinnedTile.isSpeaking
+                  ? 'border-emerald-400 ring-2 ring-emerald-400 shadow-emerald-500/30'
+                  : 'border-violet-500/40'
+              "
+              @dblclick="togglePin(pinnedTile.key)"
             >
-              <span class="font-medium">Connection Quality</span>
-              <div class="flex items-center space-x-2">
+              <video
+                :ref="(el) => bindVideoStream(el, pinnedTile)"
+                autoplay
+                playsinline
+                :muted="pinnedTile.isLocal || isPeerGainBoosted(pinnedTile.peerId)"
+                class="w-full h-full transition-opacity duration-300"
+                :class="[
+                  pinnedTile.isScreen ? 'object-contain bg-black' : 'object-cover',
+                  pinnedTile.shouldMirror ? 'mirror' : '',
+                  pinnedTile.showVideo ? 'opacity-100' : 'opacity-0',
+                ]"
+              />
+
+              <div
+                v-if="!pinnedTile.showVideo"
+                class="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-[#12182e] to-slate-950"
+              >
                 <div
+                  class="w-24 h-24 rounded-full flex items-center justify-center text-3xl font-bold text-white shadow-xl transition-all"
+                  :class="pinnedTile.isSpeaking ? 'ring-4 ring-emerald-400 shadow-emerald-500/40 scale-105' : ''"
+                  :style="{ backgroundColor: pinnedTile.avatarColor }"
+                >
+                  {{ getInitials(pinnedTile.name) }}
+                </div>
+                <p class="mt-3 text-base font-semibold text-white">{{ pinnedTile.name }}</p>
+                <p class="text-xs text-slate-400">
+                  {{ pinnedTile.isSpeaking ? 'Говорит...' : 'Камера выключена' }}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                @click="pinnedKey = null"
+                class="absolute top-3 right-3 px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-950/75 hover:bg-violet-600 text-white backdrop-blur-md border border-white/15 transition flex items-center gap-1.5"
+              >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+                Открепить
+              </button>
+
+              <div class="absolute top-3 left-3 flex items-center gap-1.5">
+                <span
+                  v-if="pinnedTile.isScreen"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-cyan-500/90 text-white shadow"
+                >
+                  Демонстрация экрана
+                </span>
+                <span
+                  v-if="pinnedTile.handRaised"
+                  class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-amber-400 text-slate-950 shadow"
+                >
+                  ✋ Рука поднята
+                </span>
+              </div>
+
+              <div class="absolute bottom-3 left-3 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/75 backdrop-blur-md border border-white/10 text-white text-xs font-medium">
+                <span v-if="pinnedTile.isSpeaking" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                <span>{{ pinnedTile.name }}</span>
+                <span v-if="pinnedTile.isLocal" class="text-violet-300">(Вы)</span>
+                <span
+                  v-if="!pinnedTile.audioEnabled"
+                  class="w-5 h-5 rounded-md bg-rose-500/85 flex items-center justify-center"
+                  title="Микрофон выключен"
+                >
+                  <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                  </svg>
+                </span>
+              </div>
+            </div>
+
+            <!-- Filmstrip -->
+            <div
+              v-if="otherTiles.length > 0"
+              class="flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-y-auto lg:w-56 shrink-0 pb-1 lg:pb-0"
+            >
+              <div
+                v-for="tile in otherTiles"
+                :key="tile.key"
+                @click="togglePin(tile.key)"
+                class="relative w-40 lg:w-full aspect-video shrink-0 rounded-2xl overflow-hidden bg-slate-900 border cursor-pointer transition group"
+                :class="
+                  tile.isSpeaking
+                    ? 'border-emerald-400 ring-2 ring-emerald-400/70'
+                    : 'border-white/10 hover:border-violet-400/70'
+                "
+              >
+                <video
+                  :ref="(el) => bindVideoStream(el, tile)"
+                  autoplay
+                  playsinline
+                  :muted="tile.isLocal || isPeerGainBoosted(tile.peerId)"
+                  class="w-full h-full object-cover"
                   :class="[
-                    'w-3 h-3 rounded-full',
-                    connectionQuality >= 80
-                      ? 'bg-purple-400'
-                      : connectionQuality >= 50
-                        ? 'bg-yellow-400'
-                        : 'bg-red-400',
+                    tile.shouldMirror ? 'mirror' : '',
+                    tile.showVideo ? 'opacity-100' : 'opacity-0',
                   ]"
-                ></div>
-                <span>{{ connectionQuality }}%</span>
-              </div>
-            </div>
-
-            <!-- Video Stats -->
-            <div v-if="connectionStats.video">
-              <h4 class="font-medium text-gray-900 dark:text-white mb-2">Video</h4>
-              <div class="space-y-2 pl-4">
-                <div class="flex justify-between">
-                  <span>Resolution</span>
-                  <span>{{ videoResolution }}</span>
+                />
+                <div
+                  v-if="!tile.showVideo"
+                  class="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-slate-900 to-slate-950"
+                >
+                  <div
+                    class="w-11 h-11 rounded-full flex items-center justify-center text-sm font-bold text-white"
+                    :class="tile.isSpeaking ? 'ring-2 ring-emerald-400' : ''"
+                    :style="{ backgroundColor: tile.avatarColor }"
+                  >
+                    {{ getInitials(tile.name) }}
+                  </div>
                 </div>
-                <div class="flex justify-between">
-                  <span>Frame Rate</span>
-                  <span>{{ videoFrameRate }} fps</span>
-                </div>
-                <div class="flex justify-between">
-                  <span>Bitrate</span>
-                  <span>{{ videoBitrate }} kbps</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Audio Stats -->
-            <div v-if="connectionStats.audio">
-              <h4 class="font-medium text-gray-900 dark:text-white mb-2">Audio</h4>
-              <div class="space-y-2 pl-4">
-                <div class="flex justify-between">
-                  <span>Bitrate</span>
-                  <span>{{ audioBitrate }} kbps</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Connection Stats -->
-            <div v-if="connectionStats.connection">
-              <h4 class="font-medium text-gray-900 dark:text-white mb-2">Connection</h4>
-              <div class="space-y-2 pl-4">
-                <div class="flex justify-between">
-                  <span>Round Trip Time</span>
-                  <span>{{ roundTripTime }} ms</span>
-                </div>
-                <div class="flex justify-between">
-                  <span>Bandwidth</span>
-                  <span>{{ bandwidth }} kbps</span>
-                </div>
-                <div class="flex justify-between">
-                  <span>Packet Loss</span>
-                  <span>{{ packetLoss }}%</span>
+                <div class="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-1">
+                  <span class="px-2 py-0.5 rounded-lg bg-slate-950/75 text-white text-[11px] font-medium truncate">
+                    {{ tile.name }} {{ tile.isLocal ? '(Вы)' : '' }}
+                  </span>
                 </div>
               </div>
             </div>
           </div>
 
-          <div v-else class="text-center py-8 text-gray-500">
-            <p>No connection statistics available</p>
+          <!-- ADAPTIVE GRID LAYOUT (1..12+ participants) -->
+          <div
+            v-else
+            class="flex-1 min-h-0 grid gap-3 auto-rows-fr overflow-y-auto"
+            :class="videoGridClass"
+          >
+            <div
+              v-for="tile in videoTiles"
+              :key="tile.key"
+              @dblclick="togglePin(tile.key)"
+              class="relative min-h-[180px] rounded-2xl overflow-hidden bg-slate-900 border transition-all duration-200 shadow-lg group"
+              :class="
+                tile.isSpeaking
+                  ? 'border-emerald-400 ring-2 ring-emerald-400 shadow-emerald-500/30'
+                  : tile.handRaised
+                    ? 'border-amber-400/80 ring-2 ring-amber-400/30'
+                    : 'border-slate-200/20 dark:border-white/10 hover:border-violet-400/50'
+              "
+            >
+              <!-- Always-mounted video tag so remote audio stays active even when video is off -->
+              <video
+                :ref="(el) => bindVideoStream(el, tile)"
+                autoplay
+                playsinline
+                :muted="tile.isLocal || isPeerGainBoosted(tile.peerId)"
+                class="w-full h-full transition-opacity duration-300"
+                :class="[
+                  tile.isScreen ? 'object-contain bg-black' : 'object-cover',
+                  tile.shouldMirror ? 'mirror' : '',
+                  tile.showVideo ? 'opacity-100' : 'opacity-0',
+                ]"
+              />
+
+              <!-- Cosmic Gradient Avatar when camera is off -->
+              <div
+                v-if="!tile.showVideo"
+                class="absolute inset-0 flex flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-[#12182e] to-slate-950 p-4"
+              >
+                <div class="relative">
+                  <div
+                    class="absolute inset-0 rounded-full blur-xl transition-opacity duration-200"
+                    :class="tile.isSpeaking ? 'opacity-80 scale-110' : 'opacity-45'"
+                    :style="{ backgroundColor: tile.isSpeaking ? '#34d399' : tile.avatarColor }"
+                  ></div>
+                  <div
+                    class="relative w-20 h-20 sm:w-24 sm:h-24 rounded-full flex items-center justify-center text-2xl sm:text-3xl font-bold text-white shadow-xl border-2 transition-all duration-200"
+                    :class="tile.isSpeaking ? 'border-emerald-400 scale-105' : 'border-white/15'"
+                    :style="{ backgroundColor: tile.avatarColor }"
+                  >
+                    {{ getInitials(tile.name) }}
+                  </div>
+                </div>
+                <p class="mt-3 text-sm font-semibold text-white/95 truncate max-w-[85%]">
+                  {{ tile.name }}
+                </p>
+                <p v-if="tile.isSpeaking" class="text-[11px] font-medium text-emerald-400 mt-0.5">
+                  Говорит...
+                </p>
+              </div>
+
+              <!-- Top-left status badges -->
+              <div class="absolute top-3 left-3 flex items-center gap-1.5">
+                <span
+                  v-if="tile.isScreen"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-500/90 text-white shadow"
+                >
+                  Экран
+                </span>
+                <span
+                  v-if="tile.handRaised"
+                  class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-400 text-slate-950 shadow animate-bounce"
+                >
+                  ✋ Рука поднята
+                </span>
+              </div>
+
+              <!-- Top-right Volume + Pin + Quality -->
+              <div class="absolute top-3 right-3 flex items-center gap-1.5">
+                <!-- Per-participant volume popover (remote tiles) -->
+                <div v-if="!tile.isLocal" class="relative">
+                  <button
+                    type="button"
+                    @click.stop="toggleTileVolume(tile.peerId)"
+                    class="p-1.5 rounded-lg backdrop-blur-md border border-white/15 transition"
+                    :class="
+                      getPeerVolume(tile.peerId) === 0
+                        ? 'bg-rose-500/90 text-white'
+                        : openVolumePeerId === tile.peerId
+                          ? 'bg-violet-600 text-white'
+                          : 'bg-slate-950/70 hover:bg-violet-600 text-white opacity-0 group-hover:opacity-100 focus:opacity-100'
+                    "
+                    :title="`Громкость: ${getPeerVolume(tile.peerId)}%`"
+                  >
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path
+                        v-if="getPeerVolume(tile.peerId) > 0"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="2"
+                        d="M15.536 8.464a5 5 0 010 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"
+                      />
+                      <path
+                        v-else
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="2"
+                        d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"
+                      />
+                    </svg>
+                  </button>
+
+                  <div
+                    v-if="openVolumePeerId === tile.peerId"
+                    @click.stop
+                    class="absolute top-full right-0 mt-2 z-30 w-48 p-3 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-white/15 shadow-2xl text-white space-y-2"
+                  >
+                    <div class="flex items-center justify-between text-[11px]">
+                      <span class="text-slate-300">Громкость</span>
+                      <span class="font-mono font-bold text-violet-300">{{ getPeerVolume(tile.peerId) }}%</span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="200"
+                      step="5"
+                      :value="getPeerVolume(tile.peerId)"
+                      @input="setPeerVolume(tile.peerId, Number($event.target.value))"
+                      class="w-full h-1.5 rounded-lg appearance-none cursor-pointer accent-violet-500 bg-slate-700"
+                    />
+                    <div class="flex justify-between text-[10px] text-slate-400">
+                      <button type="button" @click="setPeerVolume(tile.peerId, 0)" class="hover:text-rose-400">0%</button>
+                      <button type="button" @click="setPeerVolume(tile.peerId, 100)" class="hover:text-violet-300">100%</button>
+                      <button type="button" @click="setPeerVolume(tile.peerId, 200)" class="hover:text-emerald-400">200%</button>
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  @click.stop="togglePin(tile.key)"
+                  class="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg bg-slate-950/70 hover:bg-violet-600 text-white backdrop-blur-md border border-white/10 transition"
+                  title="Закрепить на весь экран"
+                >
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                  </svg>
+                </button>
+
+                <div
+                  v-if="!tile.isLocal"
+                  class="flex items-end gap-0.5 px-2 py-1.5 rounded-lg bg-slate-950/65 backdrop-blur-md border border-white/10"
+                  :title="`Качество связи: ${qualityLabel(tile.quality)}`"
+                >
+                  <span
+                    class="w-1 h-1.5 rounded-full"
+                    :class="qualityLevel(tile.quality) >= 1 ? qualityColor(tile.quality) : 'bg-white/25'"
+                  ></span>
+                  <span
+                    class="w-1 h-2.5 rounded-full"
+                    :class="qualityLevel(tile.quality) >= 2 ? qualityColor(tile.quality) : 'bg-white/25'"
+                  ></span>
+                  <span
+                    class="w-1 h-3.5 rounded-full"
+                    :class="qualityLevel(tile.quality) >= 3 ? qualityColor(tile.quality) : 'bg-white/25'"
+                  ></span>
+                </div>
+              </div>
+
+              <!-- Bottom-left Name + Mic badge -->
+              <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
+                <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/75 backdrop-blur-md border border-white/10 text-white text-xs font-medium max-w-[85%]">
+                  <span v-if="tile.isSpeaking" class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+                  <span class="truncate">{{ tile.name }}</span>
+                  <span v-if="tile.isLocal" class="text-violet-300 shrink-0">(Вы)</span>
+                  <span
+                    v-if="!tile.audioEnabled"
+                    class="w-5 h-5 shrink-0 rounded-md bg-rose-500/85 flex items-center justify-center"
+                    title="Микрофон выключен"
+                  >
+                    <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                    </svg>
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div class="mt-6 flex justify-end">
-            <button @click="showStats = false" class="btn-primary px-6 py-2">Close</button>
+          <!-- Floating Call Reactions Overlay -->
+          <div class="pointer-events-none absolute inset-x-0 bottom-24 top-4 overflow-hidden z-30">
+            <div
+              v-for="reaction in webrtcStore.floatingReactions"
+              :key="reaction.id"
+              class="absolute bottom-0 flex flex-col items-center animate-reaction-float"
+              :style="{ left: `${reaction.left ?? 50}%` }"
+            >
+              <span class="text-4xl drop-shadow-lg">{{ reaction.emoji }}</span>
+              <span
+                v-if="reaction.display_name"
+                class="mt-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-950/75 text-white backdrop-blur-md whitespace-nowrap"
+              >
+                {{ reaction.display_name }}
+              </span>
+            </div>
+          </div>
+
+          <!-- Push-to-Talk Status Pill above Control Dock -->
+          <div
+            v-if="webrtcStore.isPushToTalk"
+            class="absolute bottom-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none"
+          >
+            <div
+              class="px-3.5 py-1.5 rounded-full text-xs font-semibold backdrop-blur-xl border shadow-lg transition-all"
+              :class="
+                webrtcStore.isPttActive
+                  ? 'bg-emerald-500/90 text-white border-emerald-300 shadow-emerald-500/40 scale-105'
+                  : 'bg-slate-900/85 text-slate-200 border-white/15'
+              "
+            >
+              {{ webrtcStore.isPttActive ? '🎙️ Передача (PTT)' : 'Рация: удерживайте Пробел, чтобы говорить' }}
+            </div>
+          </div>
+
+          <!-- ======================================================= -->
+          <!-- BOTTOM GLASS CONTROL DOCK (strict Tailwind v3 /90)      -->
+          <!-- ======================================================= -->
+          <div class="absolute bottom-4 left-1/2 -translate-x-1/2 z-30 max-w-[96vw]">
+            <div class="relative flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-2.5 rounded-2xl bg-white/90 dark:bg-[#0f1424]/90 backdrop-blur-2xl border border-slate-200/80 dark:border-white/15 shadow-2xl shadow-black/30">
+              <!-- MIC + Device & PTT Switcher -->
+              <div class="relative flex items-center">
+                <button
+                  type="button"
+                  @click="webrtcStore.toggleAudio()"
+                  class="w-11 h-11 rounded-xl flex items-center justify-center transition"
+                  :class="
+                    webrtcStore.isAudioEnabled
+                      ? 'bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-slate-900 dark:text-white'
+                      : 'bg-rose-500 hover:bg-rose-400 text-white shadow-lg shadow-rose-500/30'
+                  "
+                  :title="webrtcStore.isAudioEnabled ? 'Выключить микрофон' : 'Включить микрофон'"
+                >
+                  <svg v-if="webrtcStore.isAudioEnabled" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z" />
+                  </svg>
+                  <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  @click.stop="togglePopover('audio')"
+                  class="hidden sm:flex w-5 h-11 -ml-1 rounded-r-xl items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition"
+                  title="Настройки микрофона и рации"
+                >
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
+                  </svg>
+                </button>
+
+                <!-- Audio Devices & PTT Popover -->
+                <div
+                  v-if="activePopover === 'audio'"
+                  @click.stop
+                  class="absolute bottom-full left-0 mb-3 w-72 p-2.5 rounded-2xl bg-white dark:bg-[#0f1424] border border-slate-200 dark:border-white/15 shadow-2xl space-y-1.5"
+                >
+                  <div class="p-2 rounded-xl bg-slate-100/90 dark:bg-white/5 flex items-center justify-between gap-2">
+                    <div>
+                      <p class="text-xs font-semibold">Рация (Пробел)</p>
+                      <p class="text-[10px] text-slate-500 dark:text-slate-400">Push-to-Talk режим</p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      :aria-checked="webrtcStore.isPushToTalk"
+                      @click="togglePushToTalk"
+                      class="relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors"
+                      :class="webrtcStore.isPushToTalk ? 'bg-violet-600' : 'bg-slate-300 dark:bg-slate-700'"
+                    >
+                      <span
+                        class="inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform mt-0.5"
+                        :class="webrtcStore.isPushToTalk ? 'translate-x-4' : 'translate-x-0.5'"
+                      />
+                    </button>
+                  </div>
+
+                  <p class="px-2 pt-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Микрофон
+                  </p>
+                  <button
+                    v-for="(dev, i) in webrtcStore.availableDevices?.audioInputs || []"
+                    :key="dev.deviceId"
+                    type="button"
+                    @click="selectDevice('audio', dev.deviceId)"
+                    class="w-full text-left px-2.5 py-2 rounded-xl text-xs truncate transition flex items-center justify-between gap-2"
+                    :class="
+                      webrtcStore.selectedAudioInput === dev.deviceId
+                        ? 'bg-violet-600 text-white'
+                        : 'hover:bg-slate-100 dark:hover:bg-white/10'
+                    "
+                  >
+                    <span class="truncate">{{ dev.label || `Микрофон ${i + 1}` }}</span>
+                    <span v-if="webrtcStore.selectedAudioInput === dev.deviceId">✓</span>
+                  </button>
+                  <p
+                    v-if="(webrtcStore.availableDevices?.audioInputs || []).length === 0"
+                    class="px-2.5 py-2 text-xs text-slate-400"
+                  >
+                    Устройства не найдены
+                  </p>
+                </div>
+              </div>
+
+              <!-- CAMERA + Device Switcher -->
+              <div class="relative flex items-center">
+                <button
+                  type="button"
+                  @click="webrtcStore.toggleVideo()"
+                  class="w-11 h-11 rounded-xl flex items-center justify-center transition"
+                  :class="
+                    webrtcStore.isVideoEnabled
+                      ? 'bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-slate-900 dark:text-white'
+                      : 'bg-rose-500 hover:bg-rose-400 text-white shadow-lg shadow-rose-500/30'
+                  "
+                  :title="webrtcStore.isVideoEnabled ? 'Выключить камеру' : 'Включить камеру'"
+                >
+                  <svg v-if="webrtcStore.isVideoEnabled" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                  </svg>
+                  <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2zM3 3l18 18" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  @click.stop="togglePopover('video')"
+                  class="hidden sm:flex w-5 h-11 -ml-1 rounded-r-xl items-center justify-center text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition"
+                  title="Выбрать камеру"
+                >
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 15l7-7 7 7" />
+                  </svg>
+                </button>
+
+                <div
+                  v-if="activePopover === 'video'"
+                  @click.stop
+                  class="absolute bottom-full left-0 mb-3 w-64 p-2 rounded-2xl bg-white dark:bg-[#0f1424] border border-slate-200 dark:border-white/15 shadow-2xl space-y-1"
+                >
+                  <p class="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Камера
+                  </p>
+                  <button
+                    v-for="(dev, i) in webrtcStore.availableDevices?.videoInputs || []"
+                    :key="dev.deviceId"
+                    type="button"
+                    @click="selectDevice('video', dev.deviceId)"
+                    class="w-full text-left px-2.5 py-2 rounded-xl text-xs truncate transition flex items-center justify-between gap-2"
+                    :class="
+                      webrtcStore.selectedVideoInput === dev.deviceId
+                        ? 'bg-violet-600 text-white'
+                        : 'hover:bg-slate-100 dark:hover:bg-white/10'
+                    "
+                  >
+                    <span class="truncate">{{ dev.label || `Камера ${i + 1}` }}</span>
+                    <span v-if="webrtcStore.selectedVideoInput === dev.deviceId">✓</span>
+                  </button>
+                  <p
+                    v-if="(webrtcStore.availableDevices?.videoInputs || []).length === 0"
+                    class="px-2.5 py-2 text-xs text-slate-400"
+                  >
+                    Устройства не найдены
+                  </p>
+                </div>
+              </div>
+
+              <!-- SCREEN SHARE -->
+              <button
+                type="button"
+                @click="webrtcStore.toggleScreenShare()"
+                class="w-11 h-11 rounded-xl flex items-center justify-center transition"
+                :class="
+                  webrtcStore.isScreenSharing
+                    ? 'bg-cyan-500 text-white shadow-lg shadow-cyan-500/30'
+                    : 'bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-slate-900 dark:text-white'
+                "
+                :title="webrtcStore.isScreenSharing ? 'Остановить демонстрацию экрана' : 'Поделиться экраном'"
+              >
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+              </button>
+
+              <!-- RAISE HAND -->
+              <button
+                type="button"
+                @click="webrtcStore.toggleHandRaised()"
+                class="w-11 h-11 rounded-xl flex items-center justify-center text-lg transition"
+                :class="
+                  webrtcStore.isHandRaised
+                    ? 'bg-amber-400 text-slate-950 shadow-lg shadow-amber-400/30'
+                    : 'bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15'
+                "
+                :title="webrtcStore.isHandRaised ? 'Опустить руку' : 'Поднять руку'"
+              >
+                ✋
+              </button>
+
+              <!-- REACTIONS POPOVER -->
+              <div class="relative">
+                <button
+                  type="button"
+                  @click.stop="togglePopover('reactions')"
+                  class="w-11 h-11 rounded-xl flex items-center justify-center transition"
+                  :class="
+                    activePopover === 'reactions'
+                      ? 'bg-violet-600 text-white'
+                      : 'bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-slate-900 dark:text-white'
+                  "
+                  title="Реакции"
+                >
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M14.828 14.828a4 4 0 01-5.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                </button>
+
+                <div
+                  v-if="activePopover === 'reactions'"
+                  @click.stop
+                  class="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 flex items-center gap-1 p-2 rounded-2xl bg-white dark:bg-[#0f1424] border border-slate-200 dark:border-white/15 shadow-2xl"
+                >
+                  <button
+                    v-for="emoji in CALL_REACTIONS"
+                    :key="emoji"
+                    type="button"
+                    @click="sendReaction(emoji)"
+                    class="w-9 h-9 rounded-xl hover:bg-slate-100 dark:hover:bg-white/10 hover:scale-125 transition flex items-center justify-center text-xl"
+                  >
+                    {{ emoji }}
+                  </button>
+                </div>
+              </div>
+
+              <div class="w-px h-7 bg-slate-300/70 dark:bg-white/15 mx-0.5 hidden sm:block"></div>
+
+              <!-- CHAT TOGGLE WITH UNREAD BADGE -->
+              <button
+                type="button"
+                @click="toggleSidePanel('chat')"
+                class="relative w-11 h-11 rounded-xl flex items-center justify-center transition"
+                :class="
+                  sidePanel === 'chat'
+                    ? 'bg-violet-600 text-white shadow-lg shadow-violet-600/30'
+                    : 'bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-slate-900 dark:text-white'
+                "
+                title="Чат комнаты"
+              >
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                </svg>
+                <span
+                  v-if="webrtcStore.unreadChatCount > 0 && sidePanel !== 'chat'"
+                  class="absolute -top-1 -right-1 min-w-[19px] h-[19px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-bold flex items-center justify-center shadow ring-2 ring-white dark:ring-[#0f1424]"
+                >
+                  {{ webrtcStore.unreadChatCount > 99 ? '99+' : webrtcStore.unreadChatCount }}
+                </span>
+              </button>
+
+              <!-- PARTICIPANTS TOGGLE -->
+              <button
+                type="button"
+                @click="toggleSidePanel('participants')"
+                class="relative w-11 h-11 rounded-xl flex items-center justify-center transition"
+                :class="
+                  sidePanel === 'participants'
+                    ? 'bg-violet-600 text-white shadow-lg shadow-violet-600/30'
+                    : 'bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-slate-900 dark:text-white'
+                "
+                title="Участники"
+              >
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+                </svg>
+                <span class="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-slate-800 dark:bg-violet-500 text-white text-[10px] font-bold flex items-center justify-center">
+                  {{ webrtcStore.totalParticipantCount }}
+                </span>
+              </button>
+
+              <!-- INVITE BUTTON -->
+              <button
+                type="button"
+                @click="openInviteModal"
+                class="hidden sm:flex w-11 h-11 rounded-xl items-center justify-center bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-slate-900 dark:text-white transition"
+                title="Пригласить / Код комнаты"
+              >
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+                </svg>
+              </button>
+
+              <!-- STATS POPOVER -->
+              <div class="relative hidden md:block">
+                <button
+                  type="button"
+                  @click.stop="togglePopover('stats')"
+                  class="w-11 h-11 rounded-xl flex items-center justify-center transition"
+                  :class="
+                    activePopover === 'stats'
+                      ? 'bg-violet-600 text-white'
+                      : 'bg-slate-200/80 dark:bg-white/10 hover:bg-slate-300/80 dark:hover:bg-white/15 text-slate-900 dark:text-white'
+                  "
+                  title="Статистика соединения"
+                >
+                  <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+                  </svg>
+                </button>
+
+                <div
+                  v-if="activePopover === 'stats'"
+                  @click.stop
+                  class="absolute bottom-full right-0 mb-3 w-64 p-4 rounded-2xl bg-white dark:bg-[#0f1424] border border-slate-200 dark:border-white/15 shadow-2xl space-y-2.5 text-xs"
+                >
+                  <p class="font-semibold text-sm mb-1">Статистика связи</p>
+                  <div class="flex justify-between">
+                    <span class="text-slate-500 dark:text-slate-400">WebSocket</span>
+                    <span class="font-semibold">{{ wsStatusLabel }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-slate-500 dark:text-slate-400">Активных пиров</span>
+                    <span class="font-mono font-semibold">{{ webrtcStore.connectionStats?.peersCount ?? webrtcStore.activeCallParticipants.length }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-slate-500 dark:text-slate-400">Задержка (RTT)</span>
+                    <span class="font-mono font-semibold">{{ webrtcStore.connectionStats?.rtt ? `${webrtcStore.connectionStats.rtt} мс` : '—' }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-slate-500 dark:text-slate-400">Битрейт</span>
+                    <span class="font-mono font-semibold">{{ webrtcStore.connectionStats?.bitrate ? `${webrtcStore.connectionStats.bitrate} кбит/с` : '—' }}</span>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-slate-500 dark:text-slate-400">Частота кадров</span>
+                    <span class="font-mono font-semibold">{{ webrtcStore.connectionStats?.fps ? `${webrtcStore.connectionStats.fps} FPS` : '—' }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- HANGUP / LEAVE CALL -->
+              <button
+                type="button"
+                @click="leaveRoomCompletely"
+                class="px-3.5 sm:px-4 h-11 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-semibold text-xs sm:text-sm shadow-lg shadow-rose-500/30 transition flex items-center gap-1.5"
+                :title="embedded ? 'Отключиться от голосового канала' : 'Завершить и выйти из комнаты'"
+              >
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 8l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2M5 3a2 2 0 00-2 2v1c0 8.284 6.716 15 15 15h1a2 2 0 002-2v-3.28a1 1 0 00-.684-.948l-4.493-1.498a1 1 0 00-1.21.502l-1.13 2.257a11.042 11.042 0 01-5.516-5.517l2.257-1.128a1 1 0 00.502-1.21L9.228 3.683A1 1 0 008.279 3H5z" />
+                </svg>
+                <span class="hidden sm:inline">{{ embedded ? 'Отключиться' : 'Выйти' }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Side Panel (Chat / Participants) -->
+        <div
+          v-if="sidePanel"
+          class="fixed inset-0 z-40 md:static md:inset-auto md:z-auto md:w-[360px] shrink-0 h-full"
+        >
+          <ChatPanel
+            v-if="sidePanel === 'chat'"
+            :full-mode="false"
+            :room-id="effectiveRoomId"
+            @close="closeSidePanel"
+          />
+          <ParticipantsPanel
+            v-else-if="sidePanel === 'participants'"
+            :show-close="true"
+            mode="call"
+            @close="closeSidePanel"
+          />
+        </div>
+      </div>
+    </template>
+
+    <!-- INVITE MODAL -->
+    <Teleport to="body">
+      <div
+        v-if="showInviteModal"
+        class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in"
+        @click.self="showInviteModal = false"
+      >
+        <div class="glass-card w-full max-w-md rounded-3xl p-6 bg-white/95 dark:bg-[#0f1424]/95 backdrop-blur-2xl border border-slate-200/80 dark:border-white/10 shadow-2xl text-slate-900 dark:text-white animate-slide-up">
+          <div class="flex items-center justify-between mb-4">
+            <h3 class="text-lg font-bold">Пригласить в комнату</h3>
+            <button
+              type="button"
+              @click="showInviteModal = false"
+              class="p-1.5 rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
+            >
+              ✕
+            </button>
+          </div>
+
+          <div v-if="roomCode" class="mb-4">
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              Код комнаты
+            </label>
+            <div class="flex gap-2">
+              <div class="flex-1 px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-white/10 font-mono text-xl font-bold tracking-[0.25em] text-center text-violet-600 dark:text-violet-300">
+                {{ roomCode }}
+              </div>
+              <button
+                type="button"
+                @click="copyRoomCode"
+                class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-200/80 dark:bg-white/10 hover:bg-violet-600 hover:text-white transition"
+              >
+                Копировать
+              </button>
+            </div>
+          </div>
+
+          <div class="mb-5">
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+              Ссылка-приглашение
+            </label>
+            <div class="flex gap-2">
+              <input
+                :value="inviteUrl"
+                readonly
+                class="flex-1 px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-white/10 text-xs font-mono truncate focus:outline-none"
+              />
+              <button
+                type="button"
+                @click="copyInviteLink"
+                class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-violet-600 hover:bg-violet-500 text-white transition"
+              >
+                Копировать
+              </button>
+            </div>
+          </div>
+
+          <div v-if="inviteQrUrl" class="flex flex-col items-center">
+            <div class="p-3 bg-white rounded-2xl shadow border border-slate-200">
+              <img :src="inviteQrUrl" alt="QR-код комнаты" class="w-36 h-36 block" />
+            </div>
           </div>
         </div>
       </div>
     </Teleport>
-
-    <!-- Full screen loading overlay -->
-    <div
-      v-if="isConnecting"
-      class="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50"
-    >
-      <div class="text-center text-white">
-        <div
-          class="animate-spin rounded-full h-16 w-16 border-b-2 border-purple-500 mx-auto mb-4"
-        ></div>
-        <h3 class="text-xl font-medium mb-2">{{ connectingMessage }}</h3>
-        <p class="text-gray-300">{{ connectingSubMessage }}</p>
-      </div>
-    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch, nextTick } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { useWebRTCStore } from '../stores/webrtc'
-import { useRoomsStore } from '../stores/rooms'
+import QRCode from 'qrcode'
 import { useGlobalStore } from '../stores/global'
-import { utils } from '../services/utils'
-import { webrtcService } from '../services/webrtc'
+import { useRoomsStore } from '../stores/rooms'
+import { useWebRTCStore } from '../stores/webrtc'
+import ChatPanel from './ChatPanel.vue'
+import ParticipantsPanel from './ParticipantsPanel.vue'
+
+const props = defineProps({
+  embedded: {
+    type: Boolean,
+    default: false,
+  },
+  roomId: {
+    type: String,
+    default: '',
+  },
+})
+
+const emit = defineEmits(['leave'])
 
 const route = useRoute()
 const router = useRouter()
-const webrtcStore = useWebRTCStore()
-const roomsStore = useRoomsStore()
 const globalStore = useGlobalStore()
+const roomsStore = useRoomsStore()
+const webrtcStore = useWebRTCStore()
 
-// Template refs
-const localVideoRef = ref(null)
-const remoteVideoRef = ref(null)
+const CALL_REACTIONS = ['❤️', '👍', '😂', '🔥', '👏', '🎉', '😮', '🚀']
 
-// Reactive state
-const roomInfo = ref(null)
-const callStartTime = ref(null)
-const callDuration = ref(0)
-const localVideoSize = ref('medium')
-const showShareModal = ref(false)
-const showStats = ref(false)
-const showMenu = ref(false)
-const roomCodeCopied = ref(false)
-const roomLinkCopied = ref(false)
-const shouldMirrorLocal = ref(true)
-const showVideoInfo = ref(false)
-const showConnectionQuality = ref(true)
-const isConnecting = ref(false)
-const connectingMessage = ref('Connecting...')
-const connectingSubMessage = ref('Setting up your video call')
+const effectiveRoomId = computed(() =>
+  String(props.roomId || route.params.roomId || webrtcStore.activeVoiceRoomId || '')
+)
 
-// Connection monitoring
-const connectionStats = ref(null)
-const statsMonitor = ref(null)
+const sidePanel = ref(null) // null | 'chat' | 'participants'
+const activePopover = ref(null) // null | 'audio' | 'video' | 'reactions' | 'stats'
+const openVolumePeerId = ref(null)
+const pinnedKey = ref(null)
+const showMobileParticipants = ref(false)
+const showInviteModal = ref(false)
+const inviteQrUrl = ref('')
+const isStartingCall = ref(false)
 
-// Computed properties
-const connectionStatusText = computed(() => {
-  switch (webrtcStore.connectionState) {
-    case 'new':
-      return 'Initializing...'
-    case 'connecting':
-      return 'Connecting...'
+// Call duration timer
+const callSeconds = ref(0)
+let durationTimer = null
+
+// Per-peer audio element & Web Audio GainNode boost map (for >100% volume up to 200%)
+const peerVideoEls = new Map()
+const peerGainNodes = new Map()
+let sharedGainAudioCtx = null
+
+const roomTitle = computed(() => {
+  return (
+    webrtcStore.activeVoiceRoomMeta?.name ||
+    webrtcStore.roomMeta?.name ||
+    roomsStore.currentRoom?.name ||
+    (roomCode.value ? `Комната ${roomCode.value}` : 'Комната Nebula')
+  )
+})
+
+const roomCode = computed(() => {
+  return (
+    webrtcStore.activeVoiceRoomMeta?.short_code ||
+    webrtcStore.roomMeta?.short_code ||
+    roomsStore.currentRoom?.short_code ||
+    ''
+  )
+})
+
+const inviteUrl = computed(() => {
+  if (roomCode.value) return `${window.location.origin}/join/${roomCode.value}`
+  return window.location.href
+})
+
+const wsStatusLabel = computed(() => {
+  switch (webrtcStore.wsStatus) {
     case 'connected':
-      return 'Connected'
-    case 'disconnected':
-      return 'Disconnected'
-    case 'failed':
-      return 'Connection failed'
-    case 'closed':
-      return 'Connection closed'
-    default:
-      return 'Unknown'
-  }
-})
-
-const connectionStatusColor = computed(() => {
-  switch (webrtcStore.connectionState) {
-    case 'connected':
-      return 'bg-purple-400'
+      return 'В сети'
     case 'connecting':
-    case 'new':
-      return 'bg-yellow-400'
-    case 'disconnected':
-    case 'failed':
-    case 'closed':
-      return 'bg-red-400'
+      return 'Подключение...'
+    case 'reconnecting':
+      return 'Переподключение...'
     default:
-      return 'bg-gray-400'
+      return 'Отключено'
   }
 })
 
-const participantCount = computed(() => {
-  return webrtcStore.remoteParticipants.length + 1 // +1 for local participant
-})
-
-const roomLink = computed(() => {
-  if (roomInfo.value) {
-    return `${window.location.origin}/join/${roomInfo.value.short_code}`
+const wsStatusDotClass = computed(() => {
+  switch (webrtcStore.wsStatus) {
+    case 'connected':
+      return 'bg-emerald-400'
+    case 'connecting':
+    case 'reconnecting':
+      return 'bg-amber-400 animate-pulse'
+    default:
+      return 'bg-rose-500'
   }
-  return ''
 })
 
-const qrCodeUrl = computed(() => {
-  return roomInfo.value?.qr_code || null
+const formattedCallDuration = computed(() => {
+  const total = callSeconds.value
+  const hrs = Math.floor(total / 3600)
+  const mins = Math.floor((total % 3600) / 60)
+  const secs = total % 60
+  const mm = String(mins).padStart(2, '0')
+  const ss = String(secs).padStart(2, '0')
+  return hrs > 0 ? `${String(hrs).padStart(2, '0')}:${mm}:${ss}` : `${mm}:${ss}`
 })
 
-const waitingMessage = computed(() => {
-  const messages = [
-    'Waiting for others to join...',
-    'Room is ready for participants',
-    'Share the code to get started',
-  ]
-  return messages[Math.floor(Date.now() / 5000) % messages.length]
-})
-
-const connectionMessage = computed(() => {
-  if (webrtcStore.connectionState === 'connecting') {
-    return 'Establishing secure connection...'
-  } else if (webrtcStore.connectionState === 'failed') {
-    return 'Connection failed. Please check your internet connection.'
-  } else if (webrtcStore.connectionState === 'disconnected') {
-    return 'Disconnected. Attempting to reconnect...'
+const getPeerVolume = (peerId) => {
+  if (!peerId) return 100
+  if (typeof webrtcStore.getParticipantVolume === 'function') {
+    return webrtcStore.getParticipantVolume(peerId)
   }
-  return ''
-})
+  return webrtcStore.participantVolumes?.[peerId] ?? 100
+}
 
-// Connection quality computed properties
-const connectionQuality = computed(() => {
-  if (!connectionStats.value) return 0
-  return webrtcService.calculateQuality(connectionStats.value)
-})
+const isPeerGainBoosted = (peerId) => Boolean(peerId && getPeerVolume(peerId) > 100)
 
-const connectionQualityText = computed(() => {
-  const quality = connectionQuality.value
-  if (quality >= 80) return 'Excellent'
-  if (quality >= 60) return 'Good'
-  if (quality >= 40) return 'Fair'
-  return 'Poor'
-})
-
-const videoResolution = computed(() => {
-  if (connectionStats.value?.video?.inbound) {
-    const { frameWidth, frameHeight } = connectionStats.value.video.inbound
-    return `${frameWidth || 0}×${frameHeight || 0}`
+const cleanupPeerGain = (peerId) => {
+  const entry = peerGainNodes.get(peerId)
+  if (!entry) return
+  try {
+    entry.source.disconnect()
+    entry.gain.disconnect()
+  } catch {
+    // ignore
   }
-  return 'N/A'
-})
+  peerGainNodes.delete(peerId)
+}
 
-const videoFrameRate = computed(() => {
-  return connectionStats.value?.video?.inbound?.framesPerSecond || 0
-})
+const applyPeerVolume = (peerId, stream) => {
+  if (!peerId) return
+  const vol = getPeerVolume(peerId)
+  const el = peerVideoEls.get(peerId)
 
-const videoBitrate = computed(() => {
-  if (connectionStats.value?.video?.inbound?.bytesReceived) {
-    return Math.round(connectionStats.value.video.inbound.bytesReceived / 1000)
-  }
-  return 0
-})
-
-const audioBitrate = computed(() => {
-  if (connectionStats.value?.audio?.inbound?.bytesReceived) {
-    return Math.round(connectionStats.value.audio.inbound.bytesReceived / 1000)
-  }
-  return 0
-})
-
-const roundTripTime = computed(() => {
-  const rtt = connectionStats.value?.connection?.currentRoundTripTime
-  return rtt ? Math.round(rtt * 1000) : 0
-})
-
-const bandwidth = computed(() => {
-  const bw = connectionStats.value?.connection?.availableOutgoingBitrate
-  return bw ? Math.round(bw / 1000) : 0
-})
-
-const packetLoss = computed(() => {
-  if (connectionStats.value?.video?.inbound) {
-    const { packetsLost, packetsReceived } = connectionStats.value.video.inbound
-    if (packetsReceived && packetsLost) {
-      return Math.round((packetsLost / packetsReceived) * 100)
+  if (vol <= 100) {
+    cleanupPeerGain(peerId)
+    if (el) {
+      el.muted = false
+      el.volume = Math.max(0, Math.min(1, vol / 100))
     }
+    return
   }
-  return 0
-})
 
-const remoteVideoInfo = computed(() => {
-  if (connectionStats.value?.video?.inbound) {
-    const { frameWidth, frameHeight, framesPerSecond } = connectionStats.value.video.inbound
-    return `${frameWidth}×${frameHeight} @ ${Math.round(framesPerSecond)}fps`
+  // Boost >100% using Web Audio GainNode (mute native <video> to avoid double audio)
+  if (el) {
+    el.muted = true
   }
-  return ''
-})
+  if (!stream || !stream.getAudioTracks || stream.getAudioTracks().length === 0) return
 
-// Methods
-const initializeCall = async () => {
-  const roomId = route.params.roomId
+  const AudioCtx = window.AudioContext || window.webkitAudioContext
+  if (!AudioCtx) return
 
   try {
-    isConnecting.value = true
-    connectingMessage.value = 'Finding room...'
-
-    // Get room info
-    const roomResult = await roomsStore.getRoomInfo(roomId)
-    if (!roomResult.success) {
-      globalStore.addNotification('Room not found or expired', 'error')
-      router.push('/')
-      return
+    if (!sharedGainAudioCtx) {
+      sharedGainAudioCtx = new AudioCtx()
+    }
+    if (sharedGainAudioCtx.state === 'suspended') {
+      sharedGainAudioCtx.resume().catch(() => {})
     }
 
-    roomInfo.value = roomResult.room
-    connectingMessage.value = 'Accessing camera and microphone...'
-    connectingSubMessage.value = 'Please allow permissions when prompted'
-
-    // Initialize media
-    const mediaResult = await webrtcStore.initializeLocalMedia()
-    if (!mediaResult.success) {
-      globalStore.addNotification('Failed to access camera/microphone', 'error')
+    let entry = peerGainNodes.get(peerId)
+    if (!entry || entry.stream !== stream) {
+      cleanupPeerGain(peerId)
+      const source = sharedGainAudioCtx.createMediaStreamSource(stream)
+      const gain = sharedGainAudioCtx.createGain()
+      source.connect(gain)
+      gain.connect(sharedGainAudioCtx.destination)
+      entry = { source, gain, stream }
+      peerGainNodes.set(peerId, entry)
     }
-
-    connectingMessage.value = 'Setting up connection...'
-    connectingSubMessage.value = 'Preparing for video call'
-
-    // Create peer connection
-    const peerResult = webrtcStore.createPeerConnection()
-    if (!peerResult.success) {
-      throw new Error('Failed to create peer connection')
+    entry.gain.gain.value = Math.max(0, Math.min(2, vol / 100))
+  } catch {
+    // Fallback to max native volume if Web Audio fails
+    if (el) {
+      el.muted = false
+      el.volume = 1
     }
+  }
+}
 
-    connectingMessage.value = 'Connecting to room...'
-    connectingSubMessage.value = 'Almost ready'
+const setPeerVolume = (peerId, val) => {
+  if (typeof webrtcStore.setParticipantVolume === 'function') {
+    webrtcStore.setParticipantVolume(peerId, val)
+  }
+  const peer = (webrtcStore.participants || []).find((p) => p.id === peerId)
+  applyPeerVolume(peerId, peer?.stream || null)
+}
 
-    // Connect WebSocket with timeout
+const toggleTileVolume = (peerId) => {
+  openVolumePeerId.value = openVolumePeerId.value === peerId ? null : peerId
+}
+
+const isPeerSpeaking = (peerId) => {
+  const sp = webrtcStore.speakingPeers
+  if (!sp) return false
+  if (sp instanceof Set) return sp.has(peerId)
+  return Boolean(sp[peerId])
+}
+
+// Unified tiles list for local + remote participants currently in the media call
+const videoTiles = computed(() => {
+  const tiles = []
+
+  const localStream = webrtcStore.isScreenSharing
+    ? webrtcStore.screenStream || webrtcStore.localStream
+    : webrtcStore.localStream
+
+  const localHasActiveVideo = webrtcStore.isScreenSharing
+    ? Boolean(webrtcStore.screenStream)
+    : Boolean(webrtcStore.isVideoEnabled && webrtcStore.hasLocalVideo)
+
+  tiles.push({
+    key: 'local',
+    peerId: null,
+    isLocal: true,
+    name: globalStore.displayName || 'Участник',
+    avatarColor: globalStore.avatarColor || '#7c3aed',
+    stream: localStream,
+    showVideo: localHasActiveVideo,
+    shouldMirror: !webrtcStore.isScreenSharing,
+    isScreen: Boolean(webrtcStore.isScreenSharing),
+    audioEnabled: Boolean(webrtcStore.isAudioEnabled),
+    handRaised: Boolean(webrtcStore.isHandRaised),
+    isSpeaking: Boolean(webrtcStore.isLocalSpeaking),
+    quality: 100,
+  })
+
+  const remotes = webrtcStore.activeCallParticipants || []
+  for (const p of remotes) {
+    const hasVideoTrack = Boolean(
+      p.stream && p.stream.getVideoTracks && p.stream.getVideoTracks().some((t) => t.readyState === 'live')
+    )
+    const videoActive = Boolean((p.media_state?.video || p.media_state?.screen) && hasVideoTrack)
+
+    tiles.push({
+      key: `peer-${p.id}`,
+      peerId: p.id,
+      isLocal: false,
+      name: p.display_name || 'Участник',
+      avatarColor: p.avatar_color || '#06b6d4',
+      stream: p.stream || null,
+      showVideo: videoActive,
+      shouldMirror: false,
+      isScreen: Boolean(p.media_state?.screen),
+      audioEnabled: p.media_state?.audio !== false,
+      handRaised: Boolean(p.media_state?.handRaised),
+      isSpeaking: isPeerSpeaking(p.id),
+      quality: p.quality ?? p.connectionState ?? 100,
+    })
+  }
+
+  return tiles
+})
+
+const pinnedTile = computed(() => {
+  if (!pinnedKey.value) return null
+  return videoTiles.value.find((t) => t.key === pinnedKey.value) || null
+})
+
+const otherTiles = computed(() => {
+  if (!pinnedKey.value) return []
+  return videoTiles.value.filter((t) => t.key !== pinnedKey.value)
+})
+
+const videoGridClass = computed(() => {
+  const count = videoTiles.value.length
+  if (count <= 1) return 'grid-cols-1 max-w-4xl w-full mx-auto'
+  if (count === 2) return 'grid-cols-1 md:grid-cols-2'
+  if (count <= 4) return 'grid-cols-1 sm:grid-cols-2'
+  if (count <= 6) return 'grid-cols-2 lg:grid-cols-3'
+  if (count <= 9) return 'grid-cols-2 md:grid-cols-3'
+  return 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4'
+})
+
+// Reactively attach MediaStream to <video> and apply per-peer volume
+const bindVideoStream = (el, tile) => {
+  if (!el || !tile) return
+  if (el.srcObject !== (tile.stream || null)) {
+    el.srcObject = tile.stream || null
+  }
+  if (!tile.isLocal && tile.peerId) {
+    peerVideoEls.set(tile.peerId, el)
+    applyPeerVolume(tile.peerId, tile.stream)
+  }
+}
+
+const getInitials = (name) => {
+  const clean = (name || 'Участник').trim()
+  const parts = clean.split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
+  return clean.slice(0, 2).toUpperCase() || 'У'
+}
+
+const qualityLevel = (q) => {
+  if (typeof q === 'number') {
+    if (q >= 75) return 3
+    if (q >= 45) return 2
+    return 1
+  }
+  if (q === 'excellent' || q === 'good' || q === 'connected') return 3
+  if (q === 'fair' || q === 'medium' || q === 'connecting') return 2
+  return 1
+}
+
+const qualityColor = (q) => {
+  const lvl = qualityLevel(q)
+  if (lvl === 3) return 'bg-emerald-400'
+  if (lvl === 2) return 'bg-amber-400'
+  return 'bg-rose-500'
+}
+
+const qualityLabel = (q) => {
+  const lvl = qualityLevel(q)
+  if (lvl === 3) return 'Отличное'
+  if (lvl === 2) return 'Среднее'
+  return 'Слабое'
+}
+
+const togglePin = (key) => {
+  pinnedKey.value = pinnedKey.value === key ? null : key
+}
+
+const toggleSidePanel = async (panel) => {
+  if (sidePanel.value === panel) {
+    sidePanel.value = null
+    webrtcStore.setChatOpen(false)
+  } else {
+    if (
+      panel === 'chat' &&
+      effectiveRoomId.value &&
+      webrtcStore.activeChatRoomId !== effectiveRoomId.value &&
+      typeof webrtcStore.openChatRoom === 'function'
+    ) {
+      await webrtcStore.openChatRoom(effectiveRoomId.value)
+    }
+    sidePanel.value = panel
+    webrtcStore.setChatOpen(panel === 'chat')
+  }
+}
+
+const closeSidePanel = () => {
+  sidePanel.value = null
+  webrtcStore.setChatOpen(false)
+}
+
+const togglePopover = async (name) => {
+  if (activePopover.value === name) {
+    activePopover.value = null
+    return
+  }
+  activePopover.value = name
+  if (name === 'audio' || name === 'video') {
+    await webrtcStore.enumerateDevices()
+  }
+}
+
+const togglePushToTalk = () => {
+  if (typeof webrtcStore.setPushToTalk === 'function') {
+    webrtcStore.setPushToTalk(!webrtcStore.isPushToTalk)
+  }
+}
+
+const selectDevice = async (kind, deviceId) => {
+  await webrtcStore.switchDevice(kind, deviceId)
+  activePopover.value = null
+}
+
+const sendReaction = (emoji) => {
+  webrtcStore.sendCallReaction(emoji)
+  activePopover.value = null
+}
+
+const startMediaCall = async (video = true, audio = true) => {
+  if (isStartingCall.value) return
+  isStartingCall.value = true
+  try {
+    await webrtcStore.joinMediaCall({ video, audio })
+    webrtcStore.setChatOpen(false)
+    sidePanel.value = null
+  } finally {
+    isStartingCall.value = false
+  }
+}
+
+const switchToChatOnly = () => {
+  pinnedKey.value = null
+  sidePanel.value = null
+  webrtcStore.leaveMediaCall()
+  webrtcStore.setChatOpen(true)
+}
+
+const leaveRoomCompletely = async () => {
+  if (props.embedded) {
+    if (typeof webrtcStore.leaveVoiceChannel === 'function') {
+      webrtcStore.leaveVoiceChannel()
+    } else {
+      webrtcStore.leaveMediaCall()
+    }
+    emit('leave')
+    return
+  }
+
+  const id = effectiveRoomId.value
+  webrtcStore.disconnect()
+  if (id) {
     try {
-      await webrtcStore.connectWebSocket(roomId)
-    } catch (error) {
-      console.error('WebSocket connection failed:', error)
-      globalStore.addNotification('Failed to connect to room. Please try again.', 'error')
-      isConnecting.value = false
-      return
+      await roomsStore.leaveRoom(id)
+    } catch {
+      // ignore leave error on exit
     }
-
-    // Start call timer and monitoring
-    callStartTime.value = new Date()
-    startStatsMonitoring()
-
-    isConnecting.value = false
-  } catch (error) {
-    console.error('Failed to initialize call:', error)
-    globalStore.addNotification('Failed to join call', 'error')
-    isConnecting.value = false
-    router.push('/')
   }
+  router.push('/')
 }
 
-const handleEndCall = async () => {
+const writeClipboard = async (text) => {
   try {
-    // Show confirmation if call is active
-    if (webrtcStore.isConnected) {
-      const confirmed = confirm('Are you sure you want to end this call?')
-      if (!confirmed) return
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
     }
-
-    // Stop stats monitoring
-    if (statsMonitor.value) {
-      clearInterval(statsMonitor.value)
-      statsMonitor.value = null
-    }
-
-    // End the call
-    await webrtcStore.endCall()
-
-    // Leave room
-    if (roomInfo.value) {
-      const callEndTime = new Date()
-      const duration = Math.floor((callEndTime - callStartTime.value) / 1000)
-
-      await roomsStore.leaveRoom(roomInfo.value.room_id)
-
-      // Update history with call duration
-      roomsStore.updateHistoryEntry(roomInfo.value.room_id, {
-        duration: duration,
-        status: 'completed',
-        ended_at: callEndTime.toISOString(),
-      })
-    }
-
-    router.push('/')
-  } catch (error) {
-    console.error('Failed to end call properly:', error)
-    // Force navigate even if there's an error
-    router.push('/')
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.opacity = '0'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
   }
-}
-
-const toggleLocalVideoSize = () => {
-  const sizes = ['small', 'medium', 'large']
-  const currentIndex = sizes.indexOf(localVideoSize.value)
-  const nextIndex = (currentIndex + 1) % sizes.length
-  localVideoSize.value = sizes[nextIndex]
-}
-
-const shareRoom = () => {
-  showShareModal.value = true
-  showMenu.value = false
 }
 
 const copyRoomCode = async () => {
-  if (roomInfo.value) {
-    const result = await utils.copyToClipboard(roomInfo.value.short_code)
-    if (result.success) {
-      roomCodeCopied.value = true
-      globalStore.addNotification('Room code copied!', 'success', 2000)
-      setTimeout(() => {
-        roomCodeCopied.value = false
-      }, 2000)
-    }
+  if (!roomCode.value) return
+  if (await writeClipboard(roomCode.value)) {
+    globalStore.addNotification('Код комнаты скопирован', 'success', 2000)
   }
 }
 
-const copyRoomLink = async () => {
-  const result = await utils.copyToClipboard(roomLink.value)
-  if (result.success) {
-    roomLinkCopied.value = true
-    globalStore.addNotification('Room link copied!', 'success', 2000)
-    setTimeout(() => {
-      roomLinkCopied.value = false
-    }, 2000)
+const copyInviteLink = async () => {
+  if (await writeClipboard(inviteUrl.value)) {
+    globalStore.addNotification('Ссылка-приглашение скопирована', 'success', 2000)
   }
 }
 
-const onRemoteVideoLoaded = () => {
-  showVideoInfo.value = true
-  setTimeout(() => {
-    showVideoInfo.value = false
-  }, 3000)
-}
-
-const startStatsMonitoring = () => {
-  if (webrtcStore.peerConnection) {
-    statsMonitor.value = webrtcService.createQualityMonitor(
-      webrtcStore.peerConnection,
-      (quality, stats) => {
-        connectionStats.value = stats
-      },
-      2000, // Update every 2 seconds
-    )
-  }
-}
-
-// Watch for stream changes
-watch(
-  () => webrtcStore.localStream,
-  (newStream) => {
-    nextTick(() => {
-      if (localVideoRef.value && newStream) {
-        localVideoRef.value.srcObject = newStream
-      }
+const openInviteModal = async () => {
+  showInviteModal.value = true
+  try {
+    inviteQrUrl.value = await QRCode.toDataURL(inviteUrl.value, {
+      width: 240,
+      margin: 1,
+      color: { dark: '#0f1424', light: '#ffffff' },
     })
+  } catch {
+    inviteQrUrl.value = ''
+  }
+}
+
+const closePopovers = () => {
+  activePopover.value = null
+  openVolumePeerId.value = null
+}
+
+// Push-to-Talk keyboard handlers (only when not focused in text inputs)
+const isEditableTarget = (target) => {
+  if (!target) return false
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+}
+
+const handlePttKeyDown = (e) => {
+  if (!webrtcStore.isPushToTalk || !webrtcStore.isInMediaCall) return
+  const key = webrtcStore.pttKey || 'Space'
+  if (e.code !== key || e.repeat || isEditableTarget(e.target)) return
+  e.preventDefault()
+  if (typeof webrtcStore.setPttActive === 'function') {
+    webrtcStore.setPttActive(true)
+  }
+}
+
+const handlePttKeyUp = (e) => {
+  if (!webrtcStore.isPushToTalk) return
+  const key = webrtcStore.pttKey || 'Space'
+  if (e.code !== key) return
+  if (typeof webrtcStore.setPttActive === 'function') {
+    webrtcStore.setPttActive(false)
+  }
+}
+
+// Re-apply peer volumes when changed from ParticipantsPanel
+watch(
+  () => webrtcStore.participantVolumes,
+  () => {
+    for (const p of webrtcStore.participants || []) {
+      applyPeerVolume(p.id, p.stream)
+    }
   },
-  { immediate: true },
+  { deep: true }
 )
 
+// Auto-pin when someone starts screen sharing
 watch(
-  () => webrtcStore.remoteStream,
-  (newStream) => {
-    nextTick(() => {
-      if (remoteVideoRef.value && newStream) {
-        remoteVideoRef.value.srcObject = newStream
-      }
-    })
-  },
-  { immediate: true },
+  () => videoTiles.value.find((t) => t.isScreen)?.key,
+  (screenKey) => {
+    if (screenKey) {
+      pinnedKey.value = screenKey
+    }
+  }
 )
 
-// Update call duration
-let durationInterval = null
-
-const updateCallDuration = () => {
-  if (callStartTime.value) {
-    callDuration.value = Math.floor((new Date() - callStartTime.value) / 1000)
-  }
-}
-
-// Click outside directive
-const vClickOutside = {
-  mounted(el, binding) {
-    el._clickOutside = (event) => {
-      if (!(el === event.target || el.contains(event.target))) {
-        binding.value()
+// Manage call duration timer
+watch(
+  () => webrtcStore.isInMediaCall,
+  (inCall) => {
+    if (inCall) {
+      callSeconds.value = 0
+      clearInterval(durationTimer)
+      durationTimer = setInterval(() => {
+        callSeconds.value += 1
+      }, 1000)
+    } else {
+      clearInterval(durationTimer)
+      durationTimer = null
+      if (!props.embedded) {
+        webrtcStore.setChatOpen(true)
       }
     }
-    document.addEventListener('click', el._clickOutside)
   },
-  unmounted(el) {
-    document.removeEventListener('click', el._clickOutside)
-  },
-}
+  { immediate: true }
+)
 
-// Lifecycle
-onMounted(() => {
-  initializeCall()
-  durationInterval = setInterval(updateCallDuration, 1000)
+onMounted(async () => {
+  window.addEventListener('click', closePopovers)
+  if (!props.embedded) {
+    window.addEventListener('keydown', handlePttKeyDown)
+    window.addEventListener('keyup', handlePttKeyUp)
+  }
+
+  // In embedded workspace mode, Dashboard handles connecting the voice channel
+  if (props.embedded) {
+    if (effectiveRoomId.value && (!webrtcStore.isInMediaCall || webrtcStore.activeVoiceRoomId !== effectiveRoomId.value)) {
+      if (typeof webrtcStore.connectVoiceChannel === 'function') {
+        await webrtcStore.connectVoiceChannel(effectiveRoomId.value, { video: false, audio: true, syncChat: true })
+      }
+    }
+    return
+  }
+
+  if (!effectiveRoomId.value) {
+    router.replace('/')
+    return
+  }
+
+  let info = roomsStore.currentRoom
+  if (!info || info.room_id !== effectiveRoomId.value) {
+    try {
+      const res = await roomsStore.getRoomInfo(effectiveRoomId.value)
+      if (res?.success && res.room) info = res.room
+      else if (res?.room_id) info = res
+    } catch {
+      // connectToRoom will still pull room_state over WebSocket
+    }
+  }
+
+  const queryMode = String(route.query.mode || '')
+  const shouldJoinMedia =
+    queryMode === 'chat'
+      ? false
+      : queryMode === 'call'
+        ? true
+        : info?.room_type !== 'chat'
+
+  const wantVideo = route.query.video !== '0'
+  const wantAudio = route.query.audio !== '0'
+
+  await webrtcStore.connectToRoom(effectiveRoomId.value, {
+    joinMedia: shouldJoinMedia,
+    video: wantVideo,
+    audio: wantAudio,
+  })
+
+  if (!webrtcStore.isInMediaCall) {
+    webrtcStore.setChatOpen(true)
+  }
 })
 
-onUnmounted(async () => {
-  // Cleanup intervals
-  if (durationInterval) {
-    clearInterval(durationInterval)
+onBeforeUnmount(() => {
+  window.removeEventListener('click', closePopovers)
+  window.removeEventListener('keydown', handlePttKeyDown)
+  window.removeEventListener('keyup', handlePttKeyUp)
+  clearInterval(durationTimer)
+
+  for (const peerId of Array.from(peerGainNodes.keys())) {
+    cleanupPeerGain(peerId)
   }
-  if (statsMonitor.value) {
-    clearInterval(statsMonitor.value)
+  peerVideoEls.clear()
+  if (sharedGainAudioCtx) {
+    sharedGainAudioCtx.close().catch(() => {})
+    sharedGainAudioCtx = null
   }
 
-  // End call and leave room
-  try {
-    await webrtcStore.endCall()
-
-    if (roomInfo.value) {
-      await roomsStore.leaveRoom(roomInfo.value.room_id)
-    }
-  } catch (error) {
-    console.error('Cleanup error:', error)
+  // Only disconnect on unmount in standalone route mode (keep voice live when switching chats in Workspace!)
+  if (!props.embedded) {
+    webrtcStore.disconnect()
   }
 })
 </script>
 
 <style scoped>
-.mirror {
-  transform: scaleX(-1);
-}
-
-.control-button {
-  @apply p-4 rounded-full shadow-lg transition-all duration-200 hover:scale-105 active:scale-95;
-}
-
-.control-button-active {
-  @apply bg-purple-500 hover:bg-purple-600 text-white;
-}
-
-.control-button-inactive {
-  @apply bg-gray-200 dark:bg-gray-700 hover:bg-gray-300 dark:hover:bg-gray-600 text-gray-700 dark:text-gray-200;
-}
-
-.control-button-danger {
-  @apply bg-red-500 hover:bg-red-600 text-white;
-}
-
-/* Animations */
-@keyframes bounce-gentle {
-  0%,
-  20%,
-  50%,
-  80%,
+@keyframes reactionFloat {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.7);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(-20px) scale(1.1);
+  }
+  80% {
+    opacity: 0.95;
+    transform: translateY(-220px) scale(1);
+  }
   100% {
-    transform: translateY(0);
-  }
-  40% {
-    transform: translateY(-10px);
-  }
-  60% {
-    transform: translateY(-5px);
+    opacity: 0;
+    transform: translateY(-300px) scale(0.9);
   }
 }
 
-.animate-bounce-gentle {
-  animation: bounce-gentle 2s ease-in-out infinite;
-}
-
-/* Responsive design */
-@media (max-width: 768px) {
-  .control-button {
-    @apply p-3;
-  }
-
-  .control-button svg {
-    @apply w-5 h-5;
-  }
-}
-
-/* Safe area for mobile devices */
-.safe-area-inset {
-  padding-top: env(safe-area-inset-top);
-  padding-right: env(safe-area-inset-right);
-  padding-bottom: env(safe-area-inset-bottom);
-  padding-left: env(safe-area-inset-left);
+.animate-reaction-float {
+  animation: reactionFloat 2.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 </style>

@@ -1,4 +1,4 @@
-// src/main.js - Vue.js application entry point with PWA support
+// src/main.js - Nebula Vue 3 entry point
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import router from './router'
@@ -12,88 +12,44 @@ const pinia = createPinia()
 app.use(pinia)
 app.use(router)
 
-// Initialize API service with CSRF token
-apiService
-  .initialize()
-  .then(() => {
-    console.log('API service initialized')
-  })
-  .catch((error) => {
-    console.warn('Failed to initialize API service:', error)
-  })
+// Pre-warm CSRF cookie without blocking initial render
+apiService.initialize().catch((error) => {
+  console.warn('Не удалось инициализировать CSRF токен:', error)
+})
 
 app.mount('#app')
 
-// PWA Service Worker Registration
-if ('serviceWorker' in navigator) {
-  // Use dynamic import to handle virtual modules
+// Register PWA service worker in production builds
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   import('virtual:pwa-register')
     .then(({ registerSW }) => {
-      const updateSW = registerSW({
-        onNeedRefresh() {
-          // Show update available notification
-          console.log('App update available')
-
-          // You can show a custom notification here
-          const shouldUpdate = confirm('New version available! Click OK to update.')
-          if (shouldUpdate) {
-            updateSW(true)
-          }
-        },
-        onOfflineReady() {
-          console.log('App ready for offline use')
-
-          // Optional: Show offline ready notification
-          // You can integrate this with your notification system
-        },
+      registerSW({
+        immediate: true,
         onRegisterError(error) {
-          console.error('Service Worker registration failed:', error)
+          console.warn('Ошибка регистрации Service Worker:', error)
         },
       })
-
-      // Optional: Periodic update checks (every 60 seconds)
-      setInterval(() => {
-        updateSW()
-      }, 60000)
     })
-    .catch((error) => {
-      console.error('Failed to register service worker:', error)
+    .catch(() => {
+      // ignore if virtual:pwa-register unavailable
     })
 }
 
-// Network status monitoring for PWA
-window.addEventListener('online', () => {
-  console.log('App is online')
-})
-
-window.addEventListener('offline', () => {
-  console.log('App is offline')
-})
-
-// Install prompt handling
-let deferredPrompt
+// PWA install prompt helper
+let deferredPrompt = null
 window.addEventListener('beforeinstallprompt', (e) => {
-  // Prevent the mini-infobar from appearing on mobile
   e.preventDefault()
-  // Stash the event so it can be triggered later
   deferredPrompt = e
-  console.log('PWA install prompt available')
 })
 
-// Handle app installation
 window.addEventListener('appinstalled', () => {
-  console.log('PWA was installed')
   deferredPrompt = null
 })
 
-// Export install prompt function for components to use
 window.showInstallPrompt = async () => {
-  if (deferredPrompt) {
-    deferredPrompt.prompt()
-    const { outcome } = await deferredPrompt.userChoice
-    console.log(`User response to install prompt: ${outcome}`)
-    deferredPrompt = null
-    return outcome === 'accepted'
-  }
-  return false
+  if (!deferredPrompt) return false
+  deferredPrompt.prompt()
+  const { outcome } = await deferredPrompt.userChoice
+  deferredPrompt = null
+  return outcome === 'accepted'
 }

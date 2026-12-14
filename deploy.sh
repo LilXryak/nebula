@@ -1,11 +1,15 @@
 #!/bin/bash
 
 ###############################################################################
-# Nebula - Автоматический установщик
-# Полностью автоматическая развертка сервиса видеозвонков Nebula
+# Nebula — Интерактивный мастер установки, настройки и обновления
+# Поддержка: Ubuntu 20.04+ и Debian 11+
+# Режимы:
+#   1) Продакшен с доменом + автоматический SSL (Let's Encrypt)
+#   2) Быстрый старт по IP / без домена (самоподписанный HTTPS)
+#   3) HTTP-режим (за внешним прокси Cloudflare/Traefik/Caddy или тест)
 ###############################################################################
 
-set -e  # Выход при ошибке
+set -euo pipefail
 
 # Цвета для вывода
 RED='\033[0;31m'
@@ -13,538 +17,737 @@ GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 PURPLE='\033[0;35m'
-NC='\033[0m' # No Color
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+NC='\033[0m'
 
-# Функции для вывода
-info() {
-    echo -e "${BLUE}[INFO]${NC} $1"
-}
-
-success() {
-    echo -e "${GREEN}[SUCCESS]${NC} $1"
-}
-
-warning() {
-    echo -e "${YELLOW}[WARNING]${NC} $1"
-}
-
-error() {
-    echo -e "${RED}[ERROR]${NC} $1"
-}
+info()    { echo -e "${BLUE}[INFO]${NC} $1"; }
+success() { echo -e "${GREEN}[OK]${NC} $1"; }
+warning() { echo -e "${YELLOW}[WARN]${NC} $1"; }
+error()   { echo -e "${RED}[ERROR]${NC} $1"; }
 
 title() {
     echo ""
-    echo -e "${PURPLE}========================================${NC}"
-    echo -e "${PURPLE}$1${NC}"
-    echo -e "${PURPLE}========================================${NC}"
+    echo -e "${PURPLE}============================================================${NC}"
+    echo -e "${PURPLE}  $1${NC}"
+    echo -e "${PURPLE}============================================================${NC}"
     echo ""
 }
 
-###############################################################################
-# Шаг 1: Проверка требований
-###############################################################################
-
-title "Проверка системных требований"
-
-# Проверка ОС
-if [[ ! -f /etc/os-release ]]; then
-    error "Не удалось определить ОС. Установщик поддерживает только Ubuntu."
-    exit 1
-fi
-
-. /etc/os-release
-if [[ "$ID" != "ubuntu" ]]; then
-    error "Этот установщик работает только на Ubuntu. Ваша ОС: $ID"
-    exit 1
-fi
-
-success "ОС определена: Ubuntu $VERSION_ID"
-
-# Проверка прав root
-if [[ $EUID -ne 0 ]]; then
-   error "Этот скрипт должен быть запущен от имени root (используйте sudo)"
-   exit 1
-fi
-
-success "Проверка прав доступа пройдена"
-
-# Проверка наличия домена
-info "Для работы Nebula требуется собственный домен с настроенной DNS записью"
-info "Убедитесь, что ваш домен указывает на IP адрес этого сервера"
-echo ""
-read -p "Введите ваш домен (например: example.com): " DOMAIN_NAME
-
-if [[ -z "$DOMAIN_NAME" ]]; then
-    error "Домен не может быть пустым!"
-    exit 1
-fi
-
-# Валидация домена
-if [[ ! "$DOMAIN_NAME" =~ ^[a-zA-Z0-9][a-zA-Z0-9-]{1,61}[a-zA-Z0-9]\.[a-zA-Z]{2,}$ ]]; then
-    error "Некорректный формат домена!"
-    exit 1
-fi
-
-success "Домен принят: $DOMAIN_NAME"
-
-# Проверка интернета
-if ! ping -c 1 8.8.8.8 &> /dev/null; then
-    error "Нет подключения к интернету!"
-    exit 1
-fi
-
-success "Проверка подключения к интернету пройдена"
-
-###############################################################################
-# Шаг 2: Обновление системы
-###############################################################################
-
-title "Обновление системы"
-
-info "Обновление списка пакетов..."
-apt-get update -qq
-
-info "Обновление системы..."
-DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq
-
-success "Система обновлена"
-
-###############################################################################
-# Шаг 3: Установка Docker и Docker Compose
-###############################################################################
-
-title "Установка Docker и Docker Compose"
-
-if command -v docker &> /dev/null; then
-    info "Docker уже установлен"
-    docker --version
-else
-    info "Установка Docker..."
-    
-    # Установка зависимостей
-    apt-get install -y -qq \
-        ca-certificates \
-        curl \
-        gnupg \
-        lsb-release
-    
-    # Добавление GPG ключа Docker
-    install -m 0755 -d /etc/apt/keyrings
-    curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
-    chmod a+r /etc/apt/keyrings/docker.gpg
-    
-    # Добавление репозитория Docker
-    echo \
-      "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/ubuntu \
-      $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | \
-      tee /etc/apt/sources.list.d/docker.list > /dev/null
-    
-    # Установка Docker
-    apt-get update -qq
-    apt-get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-    
-    success "Docker установлен"
-    docker --version
-fi
-
-# Проверка Docker Compose
-if command -v docker compose &> /dev/null; then
-    info "Docker Compose уже установлен"
-    docker compose version
-else
-    error "Docker Compose не найден после установки Docker"
-    exit 1
-fi
-
-# Добавление текущего пользователя в группу docker
-if [[ -n "$SUDO_USER" ]]; then
-    usermod -aG docker "$SUDO_USER"
-    info "Пользователь $SUDO_USER добавлен в группу docker"
-fi
-
-success "Docker и Docker Compose готовы к работе"
-
-###############################################################################
-# Шаг 4: Установка Nginx и Certbot
-###############################################################################
-
-title "Установка Nginx и Certbot"
-
-info "Установка Nginx и Certbot..."
-apt-get install -y -qq nginx certbot python3-certbot-nginx
-
-success "Nginx и Certbot установлены"
-
-###############################################################################
-# Шаг 5: Настройка SSL сертификатов
-###############################################################################
-
-title "Настройка SSL сертификатов"
-
-info "Получение SSL сертификата для $DOMAIN_NAME..."
-
-# Остановка nginx для получения сертификата
-systemctl stop nginx || true
-
-# Получение сертификата
-if certbot certonly --standalone -d "$DOMAIN_NAME" -d "www.$DOMAIN_NAME" --non-interactive --agree-tos --register-unsafely-without-email; then
-    success "SSL сертификат успешно получен"
-else
-    error "Не удалось получить SSL сертификат. Проверьте DNS настройки."
-    info "Убедитесь, что домен $DOMAIN_NAME указывает на IP этого сервера"
-    exit 1
-fi
-
-# Остановка и отключение системного nginx (будет использоваться в Docker)
-systemctl stop nginx
-systemctl disable nginx
-
-success "SSL сертификаты настроены"
-
-###############################################################################
-# Шаг 6: Настройка файрвола
-###############################################################################
-
-title "Настройка файрвола"
-
-if command -v ufw &> /dev/null; then
-    info "Настройка UFW..."
-    # Пытаемся добавить правила (игнорируем ошибки если правила уже есть)
-    ufw allow 22/tcp 2>/dev/null || true
-    ufw allow 80/tcp 2>/dev/null || true
-    ufw allow 443/tcp 2>/dev/null || true
-    
-    # Проверяем статус UFW и активируем если нужно
-    ufw_status=$(ufw status 2>/dev/null | grep -i "Status: active" || echo "")
-    if [ -z "$ufw_status" ]; then
-        # Пытаемся активировать, но не блокируем скрипт если не получится
-        echo "y" | ufw enable 2>/dev/null || true
+# Генерация случайной строки заданной длины (без спецсимволов, ломающих .env/URI)
+gen_random() {
+    local length="${1:-24}"
+    if command -v openssl >/dev/null 2>&1; then
+        openssl rand -base64 64 | tr -dc 'A-Za-z0-9' | head -c "$length"
+    else
+        tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "$length"
     fi
-    success "Файрвол настроен (или уже был настроен)"
-else
-    warning "UFW не установлен. Убедитесь, что порты 80 и 443 открыты в вашем файрволе."
-fi
+}
+
+# Автоопределение внешнего IPv4 сервера
+detect_public_ip() {
+    local ip=""
+    for url in "https://api.ipify.org" "https://ifconfig.me/ip" "https://icanhazip.com"; do
+        ip=$(curl -4 -fsS --max-time 4 "$url" 2>/dev/null | tr -d '[:space:]' || true)
+        if [[ "$ip" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$ip"
+            return 0
+        fi
+    done
+    # Fallback на локальный IP интерфейса
+    ip=$(hostname -I 2>/dev/null | awk '{print $1}' || true)
+    echo "${ip:-127.0.0.1}"
+}
+
+# Чтение значения ключа из существующего .env
+read_env_value() {
+    local key="$1"
+    local file="${2:-.env}"
+    if [[ -f "$file" ]]; then
+        grep -E "^${key}=" "$file" 2>/dev/null | tail -n 1 | cut -d'=' -f2- | tr -d '\r' || true
+    fi
+}
+
+# Проверка валидности IPv4
+is_ipv4() {
+    [[ "$1" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]]
+}
+
+# Проверка валидности домена / поддомена
+is_valid_domain() {
+    [[ "$1" =~ ^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\.[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$ ]]
+}
 
 ###############################################################################
-# Шаг 7: Настройка проекта
+# Определение директории проекта и проверка прав / ОС
 ###############################################################################
 
-title "Настройка проекта Nebula"
-
-# Определение директории проекта - используем текущую директорию где запущен скрипт
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-info "Директория проекта: $PROJECT_DIR"
-
-# Переходим в директорию проекта
 cd "$PROJECT_DIR"
 
-# Проверка наличия docker-compose.yml
-if [[ ! -f "docker-compose.yml" ]]; then
-    error "Файл docker-compose.yml не найден в $PROJECT_DIR"
-    error "Убедитесь, что вы запускаете скрипт из корня репозитория"
+title "Nebula — Мастер развёртывания"
+
+if [[ $EUID -ne 0 ]]; then
+    error "Запустите скрипт с правами root: sudo bash deploy.sh"
     exit 1
 fi
 
-# Создание .env файла
-info "Создание файла конфигурации .env..."
-
-# Проверка существующего volume БД - если он есть и .env новый/неправильный, удаляем volume
-DB_VOLUME_EXISTS=$(docker volume ls 2>/dev/null | grep -q "nebula_postgres_data" && echo "yes" || echo "no")
-
-if [[ -f ".env" ]]; then
-    info "Файл .env уже существует, проверяю пароль БД..."
-    EXISTING_PASSWORD=$(grep "^POSTGRES_PASSWORD=" .env | cut -d'=' -f2 || echo "")
-    if [[ -n "$EXISTING_PASSWORD" && "$EXISTING_PASSWORD" != "your-strong-db-password-here" && "$DB_VOLUME_EXISTS" == "yes" ]]; then
-        info "Используется существующий пароль БД"
-        DB_PASSWORD="$EXISTING_PASSWORD"
-    else
-        info "Генерация нового пароля БД..."
-        DB_PASSWORD=$(openssl rand -base64 32 | tr -d "=+/" | cut -c1-25)
-        # Если volume существует, но пароль неправильный - удаляем volume
-        if [[ "$DB_VOLUME_EXISTS" == "yes" ]]; then
-            warning "Обнаружен несоответствующий volume БД - будет пересоздан"
-            docker compose down 2>/dev/null || true
-            docker volume rm nebula_postgres_data 2>/dev/null || true
-        fi
-    fi
-    EXISTING_SECRET_KEY=$(grep "^SECRET_KEY=" .env | cut -d'=' -f2 || echo "")
-    if [[ -n "$EXISTING_SECRET_KEY" && "$EXISTING_SECRET_KEY" != "your-super-secret-django-key-change-this-immediately-in-production" ]]; then
-        SECRET_KEY="$EXISTING_SECRET_KEY"
-    else
-        SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(50))")
-    fi
-else
-    # Если .env не существует, но volume БД есть - удаляем volume для чистой установки
-    if [[ "$DB_VOLUME_EXISTS" == "yes" ]]; then
-        warning "Обнаружен старый volume БД без .env - удаляю для чистой установки..."
-        docker compose down 2>/dev/null || true
-        docker volume rm nebula_postgres_data 2>/dev/null || true
-    fi
-    
-    # Генерация SECRET_KEY
-    SECRET_KEY=$(python3 -c "import secrets; print(secrets.token_urlsafe(50))")
-    
-    # Генерация пароля БД
-    DB_PASSWORD=$(openssl rand -base64 32 | tr -d "=+/" | cut -c1-25)
+if [[ ! -f "docker-compose.yml" ]]; then
+    error "Файл docker-compose.yml не найден в $PROJECT_DIR"
+    error "Запускайте deploy.sh из корневой папки репозитория Nebula."
+    exit 1
 fi
 
-cat > .env << EOF
-# Django настройки
+if [[ ! -f /etc/os-release ]]; then
+    error "Не удалось определить ОС (/etc/os-release не найден)."
+    exit 1
+fi
+
+# shellcheck disable=SC1091
+. /etc/os-release
+OS_ID="${ID:-unknown}"
+OS_LIKE="${ID_LIKE:-}"
+DOCKER_DISTRO=""
+
+if [[ "$OS_ID" == "ubuntu" ]]; then
+    DOCKER_DISTRO="ubuntu"
+    success "ОС определена: Ubuntu ${VERSION_ID:-}"
+elif [[ "$OS_ID" == "debian" ]]; then
+    DOCKER_DISTRO="debian"
+    success "ОС определена: Debian ${VERSION_ID:-}"
+elif [[ "$OS_LIKE" == *"debian"* || "$OS_LIKE" == *"ubuntu"* ]]; then
+    DOCKER_DISTRO="debian"
+    warning "Обнаружена Debian-совместимая ОС ($OS_ID ${VERSION_ID:-}). Продолжаю установку."
+else
+    error "Поддерживаются Ubuntu и Debian. Ваша ОС: $OS_ID"
+    exit 1
+fi
+
+###############################################################################
+# Проверка повторного запуска (обновление существующей установки)
+###############################################################################
+
+REUSE_ENV="no"
+if [[ -f ".env" ]]; then
+    EXISTING_DOMAIN=$(read_env_value "DOMAIN_NAME" ".env")
+    EXISTING_TPL=$(read_env_value "NGINX_TEMPLATE" ".env")
+    echo -e "${CYAN}Обнаружен существующий файл конфигурации .env${NC}"
+    echo "  Текущий адрес: ${EXISTING_DOMAIN:-не задан} (шаблон Nginx: ${EXISTING_TPL:-https})"
+    echo ""
+    echo "Выберите действие:"
+    echo "  1) Обновить и перезапустить Nebula с текущим .env (рекомендуется для обновлений)"
+    echo "  2) Перенастроить параметры заново (сохраняя пароли БД и SECRET_KEY)"
+    echo ""
+    read -r -p "Ваш выбор [1]: " RERUN_CHOICE
+    RERUN_CHOICE="${RERUN_CHOICE:-1}"
+
+    if [[ "$RERUN_CHOICE" == "1" ]]; then
+        REUSE_ENV="yes"
+    fi
+fi
+
+###############################################################################
+# Установка системных зависимостей и Docker (если ещё не установлены)
+###############################################################################
+
+ensure_docker() {
+    title "Проверка Docker и базовых утилит"
+
+    if ! command -v curl >/dev/null 2>&1 || ! command -v openssl >/dev/null 2>&1; then
+        info "Установка curl и openssl..."
+        apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl openssl ca-certificates gnupg
+    fi
+
+    if command -v docker >/dev/null 2>&1 && docker compose version >/dev/null 2>&1; then
+        success "Docker и Docker Compose уже установлены ($(docker --version | cut -d',' -f1))"
+    else
+        info "Установка Docker Engine и плагина Docker Compose для ${DOCKER_DISTRO}..."
+        apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            ca-certificates \
+            curl \
+            gnupg \
+            lsb-release
+
+        install -m 0755 -d /etc/apt/keyrings
+        if [[ ! -f /etc/apt/keyrings/docker.gpg ]]; then
+            curl -fsSL "https://download.docker.com/linux/${DOCKER_DISTRO}/gpg" \
+                | gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+            chmod a+r /etc/apt/keyrings/docker.gpg
+        fi
+
+        local codename
+        codename="${VERSION_CODENAME:-$(lsb_release -cs)}"
+        echo \
+            "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/${DOCKER_DISTRO} ${codename} stable" \
+            > /etc/apt/sources.list.d/docker.list
+
+        apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+            docker-ce \
+            docker-ce-cli \
+            containerd.io \
+            docker-buildx-plugin \
+            docker-compose-plugin
+
+        systemctl enable --now docker >/dev/null 2>&1 || true
+        success "Docker и Docker Compose установлены"
+    fi
+
+    if [[ -n "${SUDO_USER:-}" ]]; then
+        usermod -aG docker "$SUDO_USER" 2>/dev/null || true
+    fi
+}
+
+ensure_docker
+
+###############################################################################
+# Быстрое обновление при сохранении существующего .env
+###############################################################################
+
+if [[ "$REUSE_ENV" == "yes" ]]; then
+    title "Обновление и перезапуск Nebula"
+    info "Сохраняю текущий .env, пересобираю и перезапускаю контейнеры..."
+    docker compose pull --ignore-buildable 2>/dev/null || true
+    docker compose build
+    docker compose up -d --remove-orphans
+    sleep 5
+    docker compose ps
+    success "Nebula успешно обновлён и запущен!"
+    exit 0
+fi
+
+###############################################################################
+# Интерактивный выбор режима развёртывания
+###############################################################################
+
+title "Выбор режима развёртывания"
+
+echo "Выберите режим работы Nebula:"
+echo -e "  ${BOLD}1)${NC} Продакшен с доменом + автоматический SSL (Let's Encrypt)"
+echo "     Поддерживаются корневые домены (example.com) и поддомены (meet.example.com)."
+echo -e "  ${BOLD}2)${NC} Быстрый старт по IP / без домена (самоподписанный HTTPS)"
+echo "     Работает сразу без покупки домена! WebRTC требует HTTPS для не-localhost."
+echo -e "  ${BOLD}3)${NC} HTTP-режим (за внешним прокси Cloudflare / Traefik / Caddy или тест)"
+echo "     Nginx слушает только порт 80 без встроенного SSL."
+echo ""
+read -r -p "Выберите режим (1/2/3) [1]: " DEPLOY_MODE
+DEPLOY_MODE="${DEPLOY_MODE:-1}"
+
+if [[ "$DEPLOY_MODE" != "1" && "$DEPLOY_MODE" != "2" && "$DEPLOY_MODE" != "3" ]]; then
+    error "Неверный выбор режима: $DEPLOY_MODE (ожидается 1, 2 или 3)"
+    exit 1
+fi
+
+PUBLIC_IP=$(detect_public_ip)
+
+DOMAIN_NAME=""
+SERVER_NAMES=""
+NGINX_TEMPLATE="https"
+SSL_CERTS_DIR="./certs"
+LETSENCRYPT_DIR="./certs"
+SSL_CERT_PATH="/etc/nginx/certs/fullchain.pem"
+SSL_KEY_PATH="/etc/nginx/certs/privkey.pem"
+ALLOWED_HOSTS_VAL=""
+CORS_ORIGINS_VAL=""
+SESSION_COOKIE_SECURE_VAL="True"
+CSRF_COOKIE_SECURE_VAL="True"
+ACCESS_URL=""
+ADD_WWW="no"
+LE_EMAIL=""
+
+if [[ "$DEPLOY_MODE" == "1" ]]; then
+    title "Режим 1: Домен + Let's Encrypt SSL"
+    info "Убедитесь, что A-запись домена указывает на IP этого сервера: ${PUBLIC_IP}"
+    echo ""
+    read -r -p "Введите домен или поддомен (например, meet.example.com): " DOMAIN_NAME
+    DOMAIN_NAME=$(echo "$DOMAIN_NAME" | tr '[:upper:]' '[:lower:]' | sed 's|^https\?://||; s|/.*$||' | tr -d '[:space:]')
+
+    if [[ -z "$DOMAIN_NAME" ]] || ! is_valid_domain "$DOMAIN_NAME"; then
+        error "Некорректный домен: '$DOMAIN_NAME'"
+        exit 1
+    fi
+
+    # Определяем, является ли домен поддоменом (кол-во точек >= 2)
+    DOT_COUNT=$(echo "$DOMAIN_NAME" | tr -cd '.' | wc -c)
+    if [[ "$DOT_COUNT" -eq 1 ]]; then
+        read -r -p "Добавить также www.${DOMAIN_NAME} в SSL и Nginx? (y/N) [N]: " WWW_ANSWER
+        if [[ "${WWW_ANSWER:-N}" =~ ^[YyДд]$ ]]; then
+            ADD_WWW="yes"
+        fi
+    else
+        info "Обнаружен поддомен (${DOMAIN_NAME}) — www.${DOMAIN_NAME} не добавляется."
+    fi
+
+    read -r -p "Email для уведомлений Let's Encrypt (Enter — пропустить): " LE_EMAIL
+
+    NGINX_TEMPLATE="https"
+    LETSENCRYPT_DIR="/etc/letsencrypt"
+    SSL_CERT_PATH="/etc/letsencrypt/live/${DOMAIN_NAME}/fullchain.pem"
+    SSL_KEY_PATH="/etc/letsencrypt/live/${DOMAIN_NAME}/privkey.pem"
+
+    if [[ "$ADD_WWW" == "yes" ]]; then
+        SERVER_NAMES="${DOMAIN_NAME} www.${DOMAIN_NAME}"
+        ALLOWED_HOSTS_VAL="${DOMAIN_NAME},www.${DOMAIN_NAME},localhost,127.0.0.1"
+        CORS_ORIGINS_VAL="https://${DOMAIN_NAME},https://www.${DOMAIN_NAME}"
+    else
+        SERVER_NAMES="${DOMAIN_NAME}"
+        ALLOWED_HOSTS_VAL="${DOMAIN_NAME},localhost,127.0.0.1"
+        CORS_ORIGINS_VAL="https://${DOMAIN_NAME}"
+    fi
+    ACCESS_URL="https://${DOMAIN_NAME}"
+
+elif [[ "$DEPLOY_MODE" == "2" ]]; then
+    title "Режим 2: Быстрый старт по IP (самоподписанный HTTPS)"
+    info "Определён внешний IP сервера: ${PUBLIC_IP}"
+    read -r -p "IP-адрес или хост сервера [${PUBLIC_IP}]: " DOMAIN_NAME
+    DOMAIN_NAME="${DOMAIN_NAME:-$PUBLIC_IP}"
+    DOMAIN_NAME=$(echo "$DOMAIN_NAME" | sed 's|^https\?://||; s|/.*$||' | tr -d '[:space:]')
+
+    NGINX_TEMPLATE="https"
+    SERVER_NAMES="_"
+    SSL_CERTS_DIR="./certs"
+    LETSENCRYPT_DIR="./certs"
+    SSL_CERT_PATH="/etc/nginx/certs/fullchain.pem"
+    SSL_KEY_PATH="/etc/nginx/certs/privkey.pem"
+    ALLOWED_HOSTS_VAL="${DOMAIN_NAME},${PUBLIC_IP},localhost,127.0.0.1"
+    CORS_ORIGINS_VAL="https://${DOMAIN_NAME}"
+    ACCESS_URL="https://${DOMAIN_NAME}"
+
+else
+    title "Режим 3: HTTP-режим (за внешним прокси или локальный тест)"
+    read -r -p "Публичный домен или IP сервера [${PUBLIC_IP}]: " DOMAIN_NAME
+    DOMAIN_NAME="${DOMAIN_NAME:-$PUBLIC_IP}"
+    DOMAIN_NAME=$(echo "$DOMAIN_NAME" | sed 's|^https\?://||; s|/.*$||' | tr -d '[:space:]')
+
+    read -r -p "Внешний прокси (Cloudflare/Traefik/Caddy) отдаёт сайт по HTTPS? (Y/n) [Y]: " BEHIND_HTTPS
+    BEHIND_HTTPS="${BEHIND_HTTPS:-Y}"
+
+    NGINX_TEMPLATE="http"
+    SERVER_NAMES="_"
+    SSL_CERTS_DIR="./certs"
+    LETSENCRYPT_DIR="./certs"
+    ALLOWED_HOSTS_VAL="${DOMAIN_NAME},localhost,127.0.0.1"
+
+    if [[ "$BEHIND_HTTPS" =~ ^[YyДд]$ ]]; then
+        CORS_ORIGINS_VAL="https://${DOMAIN_NAME},http://${DOMAIN_NAME}"
+        SESSION_COOKIE_SECURE_VAL="True"
+        CSRF_COOKIE_SECURE_VAL="True"
+        ACCESS_URL="https://${DOMAIN_NAME}"
+    else
+        CORS_ORIGINS_VAL="http://${DOMAIN_NAME},http://localhost,http://127.0.0.1"
+        SESSION_COOKIE_SECURE_VAL="False"
+        CSRF_COOKIE_SECURE_VAL="False"
+        ACCESS_URL="http://${DOMAIN_NAME}"
+    fi
+fi
+
+###############################################################################
+# Интерактивная настройка приложения и TURN-сервера
+###############################################################################
+
+title "Параметры приложения Nebula"
+
+# 1. Пароль доступа на сервер и отдельный пароль администратора
+read -r -p "Требовать общий пароль для входа на сервер? (Y/n) [Y]: " REQ_PASS_ANS
+REQ_PASS_ANS="${REQ_PASS_ANS:-Y}"
+REQUIRE_ACCESS_PASSWORD_VAL="True"
+DEFAULT_ACCESS_PASSWORD_VAL=""
+
+if [[ "$REQ_PASS_ANS" =~ ^[YyДд]$ ]]; then
+    REQUIRE_ACCESS_PASSWORD_VAL="True"
+    read -r -p "Пароль для входа на сервер (Enter — сгенерировать надёжный автоматически): " INPUT_ACCESS_PASS
+    if [[ -n "$INPUT_ACCESS_PASS" ]]; then
+        DEFAULT_ACCESS_PASSWORD_VAL="$INPUT_ACCESS_PASS"
+    else
+        DEFAULT_ACCESS_PASSWORD_VAL=$(gen_random 14)
+        success "Сгенерирован надёжный пароль входа (будет показан в конце установки)"
+    fi
+else
+    REQUIRE_ACCESS_PASSWORD_VAL="False"
+    DEFAULT_ACCESS_PASSWORD_VAL=""
+    info "Вход на сервер будет открыт без общего пароля (можно включить позже в Настройках)."
+fi
+
+echo ""
+info "Пароль администратора защищает встроенную панель настроек сервера (смена паролей, лимитов, STUN/TURN)."
+read -r -p "Пароль администратора панели настроек (Enter — сгенерировать надёжный автоматически): " INPUT_ADMIN_PASS
+if [[ -n "$INPUT_ADMIN_PASS" ]]; then
+    DEFAULT_ADMIN_PASSWORD_VAL="$INPUT_ADMIN_PASS"
+else
+    DEFAULT_ADMIN_PASSWORD_VAL=$(gen_random 16)
+    success "Сгенерирован надёжный пароль администратора (будет показан в конце установки)"
+fi
+
+# 2. Максимум участников в комнате (2..30)
+read -r -p "Максимум участников в комнате по умолчанию (2-30) [12]: " MAX_PARTICIPANTS_VAL
+MAX_PARTICIPANTS_VAL="${MAX_PARTICIPANTS_VAL:-12}"
+if ! [[ "$MAX_PARTICIPANTS_VAL" =~ ^[0-9]+$ ]] || [[ "$MAX_PARTICIPANTS_VAL" -lt 2 || "$MAX_PARTICIPANTS_VAL" -gt 30 ]]; then
+    warning "Некорректное значение '$MAX_PARTICIPANTS_VAL' (допустимо 2..30), установлено значение по умолчанию: 12"
+    MAX_PARTICIPANTS_VAL="12"
+fi
+
+# 3. Встроенный TURN/TURNS-сервер (Coturn)
+echo ""
+info "Встроенный TURN/TURNS-сервер (Coturn) обеспечивает стабильные звонки за жёстким NAT, корпоративными файрволами и при троттлинге UDP (TCP + TLS 5349)."
+DEFAULT_TURN_ANS="Y"
+if [[ "$DEPLOY_MODE" == "3" ]]; then
+    DEFAULT_TURN_ANS="N"
+fi
+read -r -p "Включить встроенный TURN/TURNS-сервер (Coturn)? (Y/n) [${DEFAULT_TURN_ANS}]: " ENABLE_TURN_ANS
+ENABLE_TURN_ANS="${ENABLE_TURN_ANS:-$DEFAULT_TURN_ANS}"
+
+ENABLE_TURN="no"
+TURN_URLS_VAL=""
+TURN_USERNAME_VAL=""
+TURN_CREDENTIAL_VAL=""
+TURN_EXTERNAL_IP_VAL=""
+TURN_REALM_VAL="${DOMAIN_NAME}"
+TURN_CERT_PATH_VAL="/etc/coturn/certs/fullchain.pem"
+TURN_KEY_PATH_VAL="/etc/coturn/certs/privkey.pem"
+COMPOSE_PROFILES_VAL=""
+
+if [[ "$ENABLE_TURN_ANS" =~ ^[YyДд]$ ]]; then
+    ENABLE_TURN="yes"
+    read -r -p "Внешний IPv4 сервера для TURN [${PUBLIC_IP}]: " TURN_EXTERNAL_IP_VAL
+    TURN_EXTERNAL_IP_VAL="${TURN_EXTERNAL_IP_VAL:-$PUBLIC_IP}"
+
+    EXISTING_TURN_USER=$(read_env_value "TURN_USERNAME" ".env")
+    EXISTING_TURN_CRED=$(read_env_value "TURN_CREDENTIAL" ".env")
+    TURN_USERNAME_VAL="${EXISTING_TURN_USER:-nebula}"
+    TURN_CREDENTIAL_VAL="${EXISTING_TURN_CRED:-$(gen_random 24)}"
+
+    TURN_HOST="${DOMAIN_NAME}"
+    if [[ "$TURN_HOST" == "localhost" || "$TURN_HOST" == "127.0.0.1" ]]; then
+        TURN_HOST="$TURN_EXTERNAL_IP_VAL"
+    fi
+
+    if [[ "$DEPLOY_MODE" == "1" ]]; then
+        TURN_CERT_PATH_VAL="/etc/letsencrypt/live/${DOMAIN_NAME}/fullchain.pem"
+        TURN_KEY_PATH_VAL="/etc/letsencrypt/live/${DOMAIN_NAME}/privkey.pem"
+        TURN_URLS_VAL="turns:${TURN_HOST}:5349?transport=tcp,turn:${TURN_HOST}:3478?transport=tcp,turn:${TURN_HOST}:3478?transport=udp"
+        success "Coturn будет запущен с TURNS (5349/TCP TLS) + TURN (3478/TCP+UDP) и relay 49152-49252/UDP"
+    elif [[ "$DEPLOY_MODE" == "2" ]]; then
+        TURN_CERT_PATH_VAL="/etc/coturn/certs/fullchain.pem"
+        TURN_KEY_PATH_VAL="/etc/coturn/certs/privkey.pem"
+        TURN_URLS_VAL="turns:${TURN_HOST}:5349?transport=tcp,turn:${TURN_HOST}:3478?transport=tcp,turn:${TURN_HOST}:3478?transport=udp"
+        success "Coturn будет запущен с TURNS (5349/TCP TLS) + TURN (3478/TCP+UDP) и relay 49152-49252/UDP"
+    else
+        TURN_URLS_VAL="turn:${TURN_HOST}:3478?transport=tcp,turn:${TURN_HOST}:3478?transport=udp"
+        success "Coturn будет запущен на портах 3478 (TCP/UDP) и 49152-49252 (UDP)"
+    fi
+    COMPOSE_PROFILES_VAL="turn"
+fi
+
+###############################################################################
+# Подготовка SSL-сертификатов
+###############################################################################
+
+mkdir -p "$PROJECT_DIR/certs"
+
+if [[ "$DEPLOY_MODE" == "1" ]]; then
+    title "Настройка SSL-сертификата Let's Encrypt"
+
+    if ! command -v certbot >/dev/null 2>&1; then
+        info "Установка certbot..."
+        apt-get update -qq
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq certbot
+    fi
+
+    # Освобождаем порт 80 на время получения сертификата
+    systemctl stop nginx 2>/dev/null || true
+    systemctl disable nginx 2>/dev/null || true
+    systemctl stop apache2 2>/dev/null || true
+    docker compose stop nginx 2>/dev/null || true
+
+    CERT_DOMAINS=(-d "$DOMAIN_NAME")
+    if [[ "$ADD_WWW" == "yes" ]]; then
+        CERT_DOMAINS+=(-d "www.${DOMAIN_NAME}")
+    fi
+
+    EMAIL_ARGS=(--register-unsafely-without-email)
+    if [[ -n "$LE_EMAIL" ]]; then
+        EMAIL_ARGS=(--email "$LE_EMAIL")
+    fi
+
+    if [[ -f "/etc/letsencrypt/live/${DOMAIN_NAME}/fullchain.pem" ]]; then
+        info "Сертификат для ${DOMAIN_NAME} уже существует — проверяю актуальность..."
+        certbot renew --quiet || true
+    else
+        info "Получение сертификата Let's Encrypt для ${SERVER_NAMES}..."
+        if certbot certonly --standalone "${CERT_DOMAINS[@]}" --non-interactive --agree-tos "${EMAIL_ARGS[@]}"; then
+            success "SSL-сертификат Let's Encrypt успешно получен"
+        else
+            error "Не удалось получить сертификат Let's Encrypt."
+            error "Проверьте, что DNS-запись ${DOMAIN_NAME} указывает на ${PUBLIC_IP} и порт 80 открыт."
+            exit 1
+        fi
+    fi
+
+    # Автообновление SSL-сертификатов (перезапускает nginx и coturn при обновлении)
+    cat > /etc/cron.d/nebula-certbot-renew << CRONEOF
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+0 4 1,15 * * root certbot renew --quiet --pre-hook "docker compose -f ${PROJECT_DIR}/docker-compose.yml stop nginx" --post-hook "docker compose -f ${PROJECT_DIR}/docker-compose.yml start nginx && docker compose -f ${PROJECT_DIR}/docker-compose.yml restart coturn 2>/dev/null || true"
+CRONEOF
+    chmod 644 /etc/cron.d/nebula-certbot-renew
+    success "Автообновление SSL настроено (/etc/cron.d/nebula-certbot-renew)"
+
+elif [[ "$DEPLOY_MODE" == "2" ]]; then
+    title "Генерация самоподписанного SSL-сертификата"
+
+    if is_ipv4 "$DOMAIN_NAME"; then
+        SAN_VALUE="IP:${DOMAIN_NAME}"
+    else
+        SAN_VALUE="DNS:${DOMAIN_NAME},IP:${PUBLIC_IP}"
+    fi
+
+    openssl req -x509 -nodes -days 825 -newkey rsa:2048 \
+        -keyout "$PROJECT_DIR/certs/privkey.pem" \
+        -out "$PROJECT_DIR/certs/fullchain.pem" \
+        -subj "/CN=${DOMAIN_NAME}" \
+        -addext "subjectAltName=${SAN_VALUE}" \
+        2>/dev/null
+
+    chmod 644 "$PROJECT_DIR/certs/fullchain.pem"
+    chmod 600 "$PROJECT_DIR/certs/privkey.pem"
+    success "Самоподписанный сертификат создан в ./certs/ (действует 825 дней)"
+fi
+
+###############################################################################
+# Настройка файрвола (UFW)
+###############################################################################
+
+title "Настройка файрвола (UFW)"
+
+if command -v ufw >/dev/null 2>&1; then
+    ufw allow 22/tcp >/dev/null 2>&1 || true
+    ufw allow 80/tcp >/dev/null 2>&1 || true
+    if [[ "$NGINX_TEMPLATE" == "https" ]]; then
+        ufw allow 443/tcp >/dev/null 2>&1 || true
+    fi
+    if [[ "$ENABLE_TURN" == "yes" ]]; then
+        ufw allow 3478/tcp >/dev/null 2>&1 || true
+        ufw allow 3478/udp >/dev/null 2>&1 || true
+        ufw allow 5349/tcp >/dev/null 2>&1 || true
+        ufw allow 5349/udp >/dev/null 2>&1 || true
+        ufw allow 49152:49252/udp >/dev/null 2>&1 || true
+        info "Открыты порты TURN/STUN: 3478, 5349 (TCP/UDP) и 49152-49252 (UDP)"
+    fi
+    if ! ufw status 2>/dev/null | grep -qi "Status: active"; then
+        ufw --force enable >/dev/null 2>&1 || true
+    fi
+    success "Правила UFW применены"
+else
+    if [[ "$ENABLE_TURN" == "yes" ]]; then
+        warning "UFW не установлен. Убедитесь, что открыты порты 80/443, а также 3478/5349 (TCP/UDP) и 49152-49252 (UDP) для TURN."
+    else
+        warning "UFW не установлен. Убедитесь, что открыты порты 80 и 443."
+    fi
+fi
+
+###############################################################################
+# Создание файла .env (с бережным сохранением пароля БД и SECRET_KEY)
+###############################################################################
+
+title "Создание конфигурации .env"
+
+EXISTING_SECRET=$(read_env_value "SECRET_KEY" ".env")
+EXISTING_DB_PASS=$(read_env_value "POSTGRES_PASSWORD" ".env")
+
+if [[ -n "$EXISTING_SECRET" && "$EXISTING_SECRET" != *"change-me"* && "$EXISTING_SECRET" != *"your-super-secret"* ]]; then
+    SECRET_KEY_VAL="$EXISTING_SECRET"
+    info "Сохранён существующий SECRET_KEY"
+else
+    SECRET_KEY_VAL=$(gen_random 50)
+fi
+
+if [[ -n "$EXISTING_DB_PASS" && "$EXISTING_DB_PASS" != *"change-me"* && "$EXISTING_DB_PASS" != *"your-strong-db"* ]]; then
+    DB_PASSWORD_VAL="$EXISTING_DB_PASS"
+    info "Сохранён существующий пароль PostgreSQL (данные БД не будут затронуты)"
+else
+    DB_PASSWORD_VAL=$(gen_random 28)
+fi
+
+cat > "$PROJECT_DIR/.env" << EOF
+# Сгенерировано мастером deploy.sh ($(date '+%Y-%m-%d %H:%M:%S'))
+
+# Основные настройки
 DEBUG=False
-SECRET_KEY=$SECRET_KEY
+SECRET_KEY=${SECRET_KEY_VAL}
+DOMAIN_NAME=${DOMAIN_NAME}
+USE_SQLITE=False
 
 # База данных PostgreSQL
 POSTGRES_DB=nebula_db
 POSTGRES_USER=postgres
-POSTGRES_PASSWORD=$DB_PASSWORD
-DB_PASSWORD=$DB_PASSWORD
+POSTGRES_PASSWORD=${DB_PASSWORD_VAL}
 DB_HOST=db
 DB_PORT=5432
-DB_NAME=nebula_db
-DB_USER=postgres
 
-# Redis для сессий и WebSocket
+# Redis
 REDIS_URL=redis://redis:6379/0
 
 # Настройки приложения
+REQUIRE_ACCESS_PASSWORD=${REQUIRE_ACCESS_PASSWORD_VAL}
+DEFAULT_ACCESS_PASSWORD=${DEFAULT_ACCESS_PASSWORD_VAL}
+DEFAULT_ADMIN_PASSWORD=${DEFAULT_ADMIN_PASSWORD_VAL}
+MAX_UPLOAD_MB=20
+MAX_PARTICIPANTS_PER_ROOM=${MAX_PARTICIPANTS_VAL}
 ROOM_EXPIRY_HOURS=24
-MAX_PARTICIPANTS_PER_ROOM=2
 SHORT_CODE_LENGTH=6
 
-# CORS настройки
-CORS_ALLOWED_ORIGINS=https://$DOMAIN_NAME,https://www.$DOMAIN_NAME
-ALLOWED_HOSTS=$DOMAIN_NAME,www.$DOMAIN_NAME,localhost,127.0.0.1
+# Безопасность
+ALLOWED_HOSTS=${ALLOWED_HOSTS_VAL}
+CORS_ALLOWED_ORIGINS=${CORS_ORIGINS_VAL}
+SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE_VAL}
+CSRF_COOKIE_SECURE=${CSRF_COOKIE_SECURE_VAL}
 
-# SSL сертификаты
-SSL_CERT_PATH=/etc/letsencrypt/live/$DOMAIN_NAME/fullchain.pem
-SSL_KEY_PATH=/etc/letsencrypt/live/$DOMAIN_NAME/privkey.pem
-DOMAIN_NAME=$DOMAIN_NAME
+# WebRTC STUN / TURN / TURNS
+STUN_URLS=stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302
+TURN_URLS=${TURN_URLS_VAL}
+TURN_USERNAME=${TURN_USERNAME_VAL}
+TURN_CREDENTIAL=${TURN_CREDENTIAL_VAL}
+TURN_EXTERNAL_IP=${TURN_EXTERNAL_IP_VAL}
+TURN_REALM=${TURN_REALM_VAL}
+TURN_CERT_PATH=${TURN_CERT_PATH_VAL}
+TURN_KEY_PATH=${TURN_KEY_PATH_VAL}
+COMPOSE_PROFILES=${COMPOSE_PROFILES_VAL}
 
-# Frontend настройки
-VITE_API_BASE_URL=https://$DOMAIN_NAME/api
-VITE_WS_BASE_URL=wss://$DOMAIN_NAME
-VITE_APP_NAME=Nebula
+# SSL / Nginx
+NGINX_TEMPLATE=${NGINX_TEMPLATE}
+SERVER_NAMES=${SERVER_NAMES}
+LETSENCRYPT_DIR=${LETSENCRYPT_DIR}
+SSL_CERTS_DIR=${SSL_CERTS_DIR}
+SSL_CERT_PATH=${SSL_CERT_PATH}
+SSL_KEY_PATH=${SSL_KEY_PATH}
+HTTP_PORT=80
+HTTPS_PORT=443
 EOF
 
-success "Файл .env создан"
-
-# Проверка структуры проекта уже выполнена выше
-
-# Обновление nginx.conf с правильным доменом
-if [[ -f "nginx.conf" ]]; then
-    info "Обновление nginx.conf с доменом $DOMAIN_NAME..."
-    sed -i "s/yourdomain\.com/$DOMAIN_NAME/g" nginx.conf
-    success "nginx.conf обновлен"
-fi
+chmod 600 "$PROJECT_DIR/.env"
+success "Файл .env создан (права 600)"
 
 ###############################################################################
-# Шаг 8: Запуск проекта
+# Сборка и запуск контейнеров
 ###############################################################################
 
-title "Запуск Nebula"
+title "Сборка и запуск Nebula"
 
-# Очистка orphan контейнеров
-info "Очистка старых контейнеров..."
+info "Загрузка базовых образов и сборка сервисов..."
 docker compose down --remove-orphans 2>/dev/null || true
-
-info "Запуск Docker контейнеров..."
-docker compose pull 2>/dev/null || true
-info "Сборка образов (это может занять несколько минут)..."
-docker compose build 2>&1 | grep -E "(Step|Built|ERROR|WARN)" | tail -30 || true
-
-info "Запуск контейнеров..."
+docker compose build
 docker compose up -d --remove-orphans
 
-info "Ожидание запуска сервисов..."
-sleep 30
-
-# Проверка статуса контейнеров - backend теперь сам выполняет миграции
-info "Backend автоматически выполнит миграции при запуске..."
-sleep 3
-
-# Проверка что backend запущен (не делаем проверку БД - если backend запустился, значит всё ОК)
-if docker compose ps backend 2>/dev/null | grep -q "Up"; then
-    success "Backend запущен (миграции выполняются в фоне)"
-else
-    info "Backend может еще запускаться..."
-fi
-
-# Проверка всех сервисов
-info "Проверка статуса всех сервисов..."
-if docker compose ps | grep -q "backend.*Up" && docker compose ps | grep -q "nginx.*Up"; then
-    success "Все основные сервисы запущены"
-    docker compose ps
-else
-    warning "Некоторые сервисы могут еще запускаться:"
-    docker compose ps
-fi
-
-###############################################################################
-# Шаг 9: Создание суперпользователя (опционально)
-###############################################################################
-
-title "Создание администратора"
-
-info "Для создания администратора выполните:"
-info "  docker compose exec backend python manage.py createsuperuser"
-info ""
-info "Или создайте сейчас (Enter чтобы пропустить):"
-read -p "Создать администратора сейчас? (y/N): " CREATE_ADMIN
-
-if [[ "$CREATE_ADMIN" =~ ^[Yy]$ ]]; then
-    # Ждем пока backend выполнит миграции
-    info "Ожидание выполнения миграций backend (30 секунд)..."
-    sleep 30
-    
-    # Проверка и исправление проблемы с паролем БД перед созданием администратора
-    info "Проверка подключения к БД перед созданием администратора..."
-    db_check_output=$(docker compose exec -T backend python manage.py shell << 'PYEOF' 2>&1
-import os
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'nebula_app.settings')
-import django
-django.setup()
-from django.db import connection
-try:
-    connection.ensure_connection()
-    print('DB_OK')
-except Exception as e:
-    print(f'DB_ERROR: {str(e)}')
-PYEOF
-    )
-    
-    if echo "$db_check_output" | grep -q "password authentication failed"; then
-        warning "Обнаружена проблема с паролем БД - пересоздаю БД с правильным паролем..."
-        docker compose down
-        docker volume rm nebula_postgres_data 2>/dev/null || true
-        docker compose up -d db redis
-        sleep 10
-        docker compose up -d
-        info "Ожидание выполнения миграций после пересоздания БД (20 секунд)..."
-        sleep 20
-        success "БД пересоздана с правильным паролем"
+info "Ожидание готовности backend (до 60 сек)..."
+BACKEND_READY="no"
+for i in $(seq 1 30); do
+    if docker compose exec -T backend python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=3)" >/dev/null 2>&1; then
+        BACKEND_READY="yes"
+        success "Backend готов и отвечает на /api/health/"
+        break
     fi
-    
-    info "Создание администратора Django..."
-    # Используем неинтерактивный режим для автоматического создания
-    admin_output=$(docker compose exec -T backend python manage.py shell << 'PYEOF' 2>&1
-import os
-os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'nebula_app.settings')
-import django
-django.setup()
+    sleep 2
+done
 
+if [[ "$BACKEND_READY" != "yes" ]]; then
+    warning "Backend всё ещё запускается (проверьте логи: docker compose logs -f backend)"
+fi
+
+###############################################################################
+# Опциональное создание суперпользователя Django Admin
+###############################################################################
+
+title "Администратор Django Admin (опционально)"
+
+info "Большинство настроек Nebula (пароль, лимит участников, STUN/TURN) доступны прямо в веб-интерфейсе."
+read -r -p "Создать также суперпользователя для /admin/? (y/N) [N]: " CREATE_ADMIN_ANS
+ADMIN_USER_CREATED=""
+ADMIN_PASS_CREATED=""
+
+if [[ "${CREATE_ADMIN_ANS:-N}" =~ ^[YyДд]$ ]]; then
+    read -r -p "Имя пользователя Django Admin [admin]: " ADMIN_USERNAME
+    ADMIN_USERNAME="${ADMIN_USERNAME:-admin}"
+    read -r -p "Пароль Django Admin (Enter — сгенерировать случайно): " ADMIN_PASSWORD
+    if [[ -z "$ADMIN_PASSWORD" ]]; then
+        ADMIN_PASSWORD=$(gen_random 16)
+    fi
+
+    if docker compose exec -T \
+        -e "NEBULA_ADMIN_USER=${ADMIN_USERNAME}" \
+        -e "NEBULA_ADMIN_PASS=${ADMIN_PASSWORD}" \
+        backend python manage.py shell -c "
+import os
 from django.contrib.auth import get_user_model
 User = get_user_model()
-username = 'admin'
-email = 'admin@nebula.local'
-password = 'admin123'
-
-try:
-    if not User.objects.filter(username=username).exists():
-        User.objects.create_superuser(username=username, email=email, password=password)
-        print(f'✅ Суперпользователь "{username}" создан успешно')
-        print(f'   Email: {email}')
-        print(f'   Password: {password}')
-    else:
-        print(f'✅ Пользователь "{username}" уже существует')
-except Exception as e:
-    print(f'⚠️  Ошибка при создании: {e}')
-    print('Попробуйте создать вручную позже')
-PYEOF
-    )
-    
-    echo "$admin_output"
-    
-    if echo "$admin_output" | grep -q "✅ Суперпользователь"; then
-        success "Администратор Django создан успешно!"
-    elif echo "$admin_output" | grep -q "уже существует"; then
-        success "Администратор Django уже существует"
+u = os.environ['NEBULA_ADMIN_USER']
+p = os.environ['NEBULA_ADMIN_PASS']
+if not User.objects.filter(username=u).exists():
+    User.objects.create_superuser(username=u, email=f'{u}@nebula.local', password=p)
+    print('CREATED')
+else:
+    print('EXISTS')
+" 2>/dev/null | grep -q "CREATED"; then
+        ADMIN_USER_CREATED="$ADMIN_USERNAME"
+        ADMIN_PASS_CREATED="$ADMIN_PASSWORD"
+        success "Суперпользователь Django Admin '${ADMIN_USERNAME}' создан"
     else
-        warning "Не удалось создать администратора автоматически"
+        info "Пользователь '${ADMIN_USERNAME}' уже существует (или backend ещё не завершил миграции)."
     fi
-    
-    info ""
-    info "Данные для входа в Django Admin:"
-    info "   Username: admin"
-    info "   Password: admin123"
-    info ""
-    info "Если администратор не создан, выполните:"
-    info "  docker compose exec backend python manage.py createsuperuser"
-    info "  или: bash fix-errors.sh"
-else
-    info "Создание администратора пропущено"
-    info "Вы можете создать его позже командой:"
-    info "  docker compose exec backend python manage.py createsuperuser"
-fi
-
-# Информация о пароле доступа к сайту и проверка работы
-info ""
-info "Информация об авторизации:"
-info "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-info "1. Доступ к сайту (форма логина на главной странице):"
-info "   Пароль: admin123"
-info "   Можно изменить: https://$DOMAIN_NAME/admin/core/systemsettings/"
-info ""
-info "2. Django Admin панель (https://$DOMAIN_NAME/admin):"
-info "   Это отдельный пароль от пароля доступа к сайту!"
-if [[ "$CREATE_ADMIN" =~ ^[Yy]$ ]]; then
-    info "   Username: admin (если был создан)"
-    info "   Password: admin123 (если был создан)"
-    warning "   ⚠️  ВАЖНО: Измените пароль после первого входа!"
-    info ""
-    info "   Если администратор не создан, выполните:"
-    info "   docker compose exec backend python manage.py createsuperuser"
-else
-    info "   Создайте администратора:"
-    info "   docker compose exec backend python manage.py createsuperuser"
-fi
-info "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-info ""
-info "Проверка работоспособности..."
-# Быстрая проверка API (неблокирующая)
-if curl -s -f --max-time 2 "https://$DOMAIN_NAME/api/health/" > /dev/null 2>&1; then
-    success "API работает корректно"
-else
-    info "API может еще запускаться (это нормально, миграции выполняются в фоне)"
 fi
 
 ###############################################################################
-# Шаг 10: Настройка автообновления SSL
+# Итоговая сводка
 ###############################################################################
 
-title "Настройка автообновления SSL"
+title "Установка Nebula завершена!"
 
-# Создание задачи cron для обновления сертификатов
-cat > /etc/cron.monthly/certbot-renew << 'CRONEOF'
-#!/bin/bash
-certbot renew --quiet --deploy-hook "docker restart nebula-nginx-1"
-CRONEOF
+CURL_FLAGS=(-fsS --max-time 5)
+if [[ "$DEPLOY_MODE" == "2" ]]; then
+    CURL_FLAGS+=(-k)
+fi
+if curl "${CURL_FLAGS[@]}" "${ACCESS_URL}/api/health/" >/dev/null 2>&1; then
+    success "Проверка API пройдена: ${ACCESS_URL}/api/health/"
+else
+    info "Проверьте доступность через пару секунд: ${ACCESS_URL}/api/health/"
+fi
 
-chmod +x /etc/cron.monthly/certbot-renew
-
-success "Автообновление SSL настроено"
-
-###############################################################################
-# Установка завершена
-###############################################################################
-
-title "Установка завершена!"
-
-success "Nebula успешно развернут!"
 echo ""
-info "Информация о развертывании:"
-echo "  Домен:              https://$DOMAIN_NAME"
-echo "  Админ панель:       https://$DOMAIN_NAME/admin"
-echo "  API Health Check:   https://$DOMAIN_NAME/api/health/"
-echo "  Директория:         $PROJECT_DIR"
+echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+echo -e "  ${CYAN}Адрес Nebula:${NC}        ${ACCESS_URL}"
+echo -e "  ${CYAN}Django Admin:${NC}        ${ACCESS_URL}/admin/"
+if [[ "$REQUIRE_ACCESS_PASSWORD_VAL" == "True" ]]; then
+    echo -e "  ${CYAN}Пароль входа:${NC}        ${GREEN}${DEFAULT_ACCESS_PASSWORD_VAL}${NC}"
+else
+    echo -e "  ${CYAN}Пароль входа:${NC}        отключён (свободный вход)"
+fi
+echo -e "  ${CYAN}Пароль админа:${NC}       ${YELLOW}${DEFAULT_ADMIN_PASSWORD_VAL}${NC} (панель «Настройки»)"
+echo -e "  ${CYAN}Лимит в комнате:${NC}     ${MAX_PARTICIPANTS_VAL} участников"
+if [[ "$ENABLE_TURN" == "yes" ]]; then
+    echo -e "  ${CYAN}TURN/TURNS (Coturn):${NC} включён (${TURN_URLS_VAL})"
+else
+    echo -e "  ${CYAN}TURN/TURNS (Coturn):${NC} отключён"
+fi
+if [[ -n "$ADMIN_USER_CREATED" ]]; then
+    echo -e "  ${CYAN}Django Admin логин:${NC}  ${ADMIN_USER_CREATED} / ${ADMIN_PASS_CREATED}"
+fi
+echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+
+if [[ "$DEPLOY_MODE" == "2" ]]; then
+    echo ""
+    warning "Используется самоподписанный SSL-сертификат."
+    info "При первом открытии в браузере нажмите «Дополнительно -> Перейти на сайт»."
+fi
+
 echo ""
-info "Управление:"
-echo "  Логи:               cd $PROJECT_DIR && docker compose logs -f"
-echo "  Остановить:         cd $PROJECT_DIR && docker compose down"
-echo "  Запустить:          cd $PROJECT_DIR && docker compose up -d"
-echo "  Перезапустить:      cd $PROJECT_DIR && docker compose restart"
+info "Совет: сменить пароль, название сайта, лимиты и STUN/TURN можно в любой момент в панели «Настройки» внутри Nebula."
 echo ""
-info "Проверка статуса:"
+info "Полезные команды управления (из папки ${PROJECT_DIR}):"
+echo "  docker compose ps              — статус контейнеров"
+echo "  docker compose logs -f         — просмотр логов"
+echo "  docker compose restart         — перезапуск сервисов"
+echo "  docker compose down            — остановка"
+echo "  sudo bash deploy.sh            — обновление или перенастройка"
+echo ""
 docker compose ps
-echo ""
-success "Наслаждайтесь Nebula!"

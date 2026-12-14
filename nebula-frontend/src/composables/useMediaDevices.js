@@ -1,4 +1,4 @@
-// src/composables/useMediaDevices.js - Composable for media device management
+// src/composables/useMediaDevices.js - Reactive media device composable
 import { ref, onMounted, onUnmounted } from 'vue'
 import { mediaService } from '../services/media'
 
@@ -13,43 +13,20 @@ export function useMediaDevices() {
   let deviceChangeHandler = null
 
   const loadDevices = async () => {
-    try {
-      const devices = await mediaService.getMediaDevices()
+    const devices = await mediaService.getMediaDevices()
+    videoDevices.value = devices.videoDevices
+    audioDevices.value = devices.audioDevices
+    audioOutputDevices.value = devices.audioOutputDevices
 
-      videoDevices.value = devices.videoDevices
-      audioDevices.value = devices.audioDevices
-      audioOutputDevices.value = devices.audioOutputDevices
-
-      // Set default selected devices
-      if (videoDevices.value.length > 0 && !selectedVideoDevice.value) {
-        selectedVideoDevice.value = videoDevices.value[0].deviceId
-      }
-
-      if (audioDevices.value.length > 0 && !selectedAudioDevice.value) {
-        selectedAudioDevice.value = audioDevices.value[0].deviceId
-      }
-
-      if (audioOutputDevices.value.length > 0 && !selectedAudioOutputDevice.value) {
-        selectedAudioOutputDevice.value = audioOutputDevices.value[0].deviceId
-      }
-    } catch (error) {
-      console.error('Failed to load media devices:', error)
+    if (videoDevices.value.length > 0 && !selectedVideoDevice.value) {
+      selectedVideoDevice.value = videoDevices.value[0].deviceId
     }
-  }
-
-  const switchVideoDevice = async () => {
-    // This will be implemented in the component that uses this composable
-    console.log('Switching to video device:', selectedVideoDevice.value)
-  }
-
-  const switchAudioDevice = async () => {
-    // This will be implemented in the component that uses this composable
-    console.log('Switching to audio device:', selectedAudioDevice.value)
-  }
-
-  const switchAudioOutputDevice = async () => {
-    // This will be implemented in the component that uses this composable
-    console.log('Switching to audio output device:', selectedAudioOutputDevice.value)
+    if (audioDevices.value.length > 0 && !selectedAudioDevice.value) {
+      selectedAudioDevice.value = audioDevices.value[0].deviceId
+    }
+    if (audioOutputDevices.value.length > 0 && !selectedAudioOutputDevice.value) {
+      selectedAudioOutputDevice.value = audioOutputDevices.value[0].deviceId
+    }
   }
 
   const refreshDevices = async () => {
@@ -58,23 +35,14 @@ export function useMediaDevices() {
 
   onMounted(() => {
     loadDevices()
-
-    // Listen for device changes
-    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-      deviceChangeHandler = () => {
-        console.log('Media devices changed, reloading...')
-        loadDevices()
-      }
+    if (navigator.mediaDevices?.addEventListener) {
+      deviceChangeHandler = () => loadDevices()
       navigator.mediaDevices.addEventListener('devicechange', deviceChangeHandler)
     }
   })
 
   onUnmounted(() => {
-    if (
-      deviceChangeHandler &&
-      navigator.mediaDevices &&
-      navigator.mediaDevices.removeEventListener
-    ) {
+    if (deviceChangeHandler && navigator.mediaDevices?.removeEventListener) {
       navigator.mediaDevices.removeEventListener('devicechange', deviceChangeHandler)
     }
   })
@@ -86,9 +54,6 @@ export function useMediaDevices() {
     selectedVideoDevice,
     selectedAudioDevice,
     selectedAudioOutputDevice,
-    switchVideoDevice,
-    switchAudioDevice,
-    switchAudioOutputDevice,
     refreshDevices,
     loadDevices,
   }

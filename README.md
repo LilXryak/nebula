@@ -1,345 +1,181 @@
-# 🌌 Nebula
+# 🌌 Nebula — Независимый self-hosted сервис видеозвонков и групповых чатов
 
-Безопасное приложение для видеозвонков без регистрации с поддержкой WebRTC, построенное на Django и Vue.js.
+**Nebula** создана для быстрого развёртывания на собственном VPS или домашнем сервере как **полностью независимая, приватная альтернатива заблокированным и облачным мессенджерам** с гибридным **Discord/Telegram Workspace**, голосовыми и видеозвонками и богатыми групповыми чатами.
 
-## ✨ Особенности
+Разворачивается за несколько минут одной интерактивной командой, работает **даже без покупки домена (сразу по IP)**, включает **встроенный TURN/TURNS-сервер (`coturn`) с TCP и TLS на порту 5349** для обхода жёстких NAT, DPI и провайдерского троттлинга UDP, и позволяет приглашать гостей **по ссылке без регистрации, установки приложений и даже без пароля сервера**.
 
-- **🔐 Безопасность**: Аутентификация по паролю, CSRF защита
-- **📱 Адаптивность**: Полная поддержка мобильных устройств
-- **🎯 Простота**: Создание комнат одним кликом
-- **⚡ WebRTC**: Прямое P2P соединение для минимальной задержки
-- **🌙 Темная тема**: Автоматическое переключение по системным настройкам
-- **📊 Мониторинг**: Статистика качества соединения в реальном времени
-- **🔄 PWA**: Поддержка Progressive Web App для установки на устройства
+---
+
+## 🏆 Почему Nebula? Сравнение с аналогами
+
+Многие self-hosted решения либо слишком тяжелы и сложны в настройке (требуют десятки сервисов, федерацию, гигабайты RAM и часы ручной возни с конфигами), либо не умеют объединять постоянные каналы в стиле Discord/Telegram, богатые чаты и мгновенные гостевые видеозвонки в одном лёгком веб-окне.
+
+| Критерий | 🌌 **Nebula** | Jitsi Meet | Matrix / Element | Nextcloud Talk | LiveKit / Mumble | Облачные мессенджеры |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Защита от блокировок и контроль** | ✅ 100% ваш сервер, без телеметрии и посредников | ✅ Self-hosted | ✅ Self-hosted | ✅ Self-hosted | ✅ Self-hosted | ❌ Блокировки, DPI, сбор метаданных |
+| **Время установки с нуля** | ✅ **3–5 минут** (один интерактивный `deploy.sh`) | ⏱ 15–40 мин (много конфигов) | ❌ 1–3 часа (Synapse + Element + Call + TURN) | ❌ 30–60 мин (весь стек Nextcloud) | ⏱ 20–60 мин (ручная настройка) | ✅ Мгновенно, но нет контроля |
+| **Требования к серверу (RAM)** | ✅ **1–2 ГБ RAM** (лёгкий стек) | ⚠️ 4+ ГБ RAM (Java/JVB/Prosody) | ❌ 4–8+ ГБ RAM (тяжёлый Synapse) | ❌ 4–8+ ГБ RAM (PHP + БД + HPB) | ✅ 1–2 ГБ RAM | — |
+| **Запуск без домена (сразу по IP)** | ✅ **Из коробки** (режим 2: авто-HTTPS по IP) | ❌ Нужен домен и DNS | ❌ Строго нужен домен и TLS | ❌ Нужен домен | ⚠️ Сложная ручная настройка | — |
+| **Встроенный TURN + TURNS (TLS 5349)** | ✅ **Включается одной кнопкой** (`coturn` UDP/TCP + TLS 5349) | ⚠️ Настраивается отдельно | ❌ Сложная интеграция Coturn | ❌ Отдельный Coturn + HPB | ⚠️ Отдельный TURN / проброс портов | ⚠️ Режется DPI |
+| **Гостевой вход без регистрации и пароля сервера** | ✅ **Да**, мгновенная ссылка / код / QR в браузере + PWA | ✅ Браузер (навязчивый мобильный клиент) | ❌ Нужна регистрация аккаунта | ❌ Аккаунт / гостевые ограничения | ❌ Mumble требует клиент; LiveKit — только SDK | ❌ Аккаунт, номер телефона, приложение |
+| **Discord/Telegram Workspace (чаты + голос)** | ✅ **Да**: постоянные чаты, голосовые каналы с живым списком, голос + чтение других чатов одновременно | ⚠️ Чат только пока идёт звонок | ✅ Да, но звонки требуют доп. стек | ✅ Да, но тяжёлый интерфейс | ❌ Mumble — только голос; LiveKit — без чата | ✅ Да |
+| **Настройка без пересборки** | ✅ **Встроенная админ-панель настроек** (раздельные пароли, лимиты, STUN/TURN) | ❌ Редактирование конфигов на сервере | ❌ Конфиги YAML + перезапуск | ⚠️ Админка Nextcloud | ❌ Конфиги + рестарт | ❌ Ограничено |
+
+### Главные преимущества Nebula
+
+1. **Полный контроль и приватность** — никаких сторонних серверов, блокировок, привязки к телефону и телеметрии. Все сообщения, файлы, голосовые и медиапотоки остаются строго на вашем сервере.
+2. **Запуск за минуты без боли** — единый интерактивный скрипт `deploy.sh` поддерживает **Ubuntu и Debian**, работает с доменом/поддоменом (авто-SSL Let's Encrypt), **сразу по IP без покупки домена**, и за внешним прокси (Cloudflare/Traefik/Caddy).
+3. **Обход NAT, DPI и троттлинга UDP** — встроенный TURN/TURNS-сервер (`coturn`) работает не только по UDP/TCP `3478`, но и по **TLS (`turns:` 5349 TCP)**, пробивая жёсткие корпоративные файрволы и провайдерские ограничения на UDP.
+4. **Минимальные требования к железу** — спокойно работает на бюджетном VPS (1–2 vCPU, 1–2 ГБ RAM), в отличие от ресурсоёмких Jitsi, Matrix Synapse или Nextcloud Talk.
+5. **Гибридный Discord/Telegram Workspace** — постоянные текстовые чаты и голосовые каналы с живым списком участников в сайдбаре (обновляется мгновенно через `/ws/lobby/`) + временные гостевые ссылки, по которым внешние собеседники подключаются **без пароля сервера и регистрации**.
+6. **Богатые чаты и Discord-удобства в звонках** — файлы и картинки до 20 МБ (drag-and-drop и `Ctrl+V`), голосовые сообщения, поиск, закрепление сообщений, индивидуальная громкость участников `0–200%`, детектор речи и Push-to-Talk.
+7. **Раздельные пароли и настройки без пересборки** — общий пароль входа на сервер отделён от **пароля администратора**, который защищает встроенную веб-панель настроек (название, пароли, лимиты, STUN/TURN).
+
+---
+
+## ✨ Возможности
+
+### 🧭 Гибридный Workspace (Discord + Telegram)
+- **Постоянные текстовые чаты и голосовые каналы** — создаются один раз и не истекают (при первом запуске автоматически создаются «Общий чат» и «Голосовая комната»).
+- **Живой список в голосовых каналах** — в левом сайдбаре в реальном времени видно, кто прямо сейчас находится в каждом голосовом канале и кто говорит.
+- **Голос + чтение других чатов одновременно** — можно подключиться к голосовому каналу и свободно переходить в любые текстовые чаты; внизу сайдбара появляется компактная панель управления голосом (`VoiceMiniBar`).
+- **Быстрые гостевые ссылки** — создавайте временные комнаты с гостевым доступом (`allow_guest_join`), делитесь ссылкой / 6-значным кодом / QR-кодом: гости входят напрямую через `/join/<code>` **без пароля сервера и регистрации** (при желании комнату можно защитить отдельным кодом доступа).
+
+### 💬 Богатый групповой чат
+- **Файлы и изображения до 20 МБ** — отправка кнопкой, перетаскиванием (drag-and-drop) или вставкой скриншота из буфера (`Ctrl+V`), предпросмотр картинок в полноэкранном Lightbox.
+- **Голосовые сообщения** — запись прямо в браузере с таймером, волной и встроенным мини-плеером в ленте.
+- **Закреплённые сообщения и поиск** — закрепление важных сообщений с плашкой сверху и быстрый поиск по тексту и именам файлов.
+- **Ответы, эмодзи-реакции, индикатор набора и звуковые уведомления** — полноценный современный мессенджер с переключателем звуков.
+
+### 🎧 Discord-удобства в голосовых и видеозвонках
+- **WebRTC Mesh до 30 участников** (по умолчанию лимит 12), демонстрация экрана, поднятие руки, плавающие реакции и мониторинг качества связи.
+- **Индивидуальная громкость каждого участника (`0% – 200%`)** — настраивается персонально для каждого собеседника и сохраняется локально.
+- **Детектор говорящего (Active Speaker)** — мягкая подсветка тайла и аватара участника во время речи.
+- **Push-to-Talk (рация)** — режим передачи голоса по удержанию клавиши `Пробел`.
+
+### 🔐 Безопасность и управление
+- **Раздельные пароли**: общий пароль доступа на сервер (можно отключить) и **отдельный пароль администратора** для панели «Настройки».
+- **Дизайн «Nebula Cosmic Glass»**: тёмная и светлая темы, адаптивная мобильная версия и установка как **PWA**.
+- **Встроенный Coturn (`TURN` + `TURNS 5349`)**: автоматическая генерация конфига с TLS при наличии SSL-сертификатов и безопасный fallback в HTTP-режиме.
+
+---
 
 ## 🏗️ Архитектура
 
-```
+```text
 📦 Nebula
-├── 🐍 Backend (Django)
-│   ├── REST API
-│   ├── WebSocket (Channels)
-│   ├── Redis (кэширование и сессии)
-│   └── PostgreSQL (база данных)
-├── 🖥️ Frontend (Vue.js 3)
-│   ├── Composition API
-│   ├── Pinia (управление состоянием)
-│   ├── TailwindCSS (стили)
-│   └── WebRTC (видеосвязь)
-└── 🐳 Docker
-    ├── Nginx (прокси)
-    ├── PostgreSQL
-    ├── Redis
-    └── SSL/HTTPS
+├── 🐍 backend/                 # Django 5 + Channels + Daphne (ASGI / REST API / WebSocket)
+│   ├── apps/authentication/    # Пароль сервера, отдельный admin-login и гостевые сессии
+│   ├── apps/core/              # Runtime-настройки (SystemSettings), /api/config/, /api/settings/
+│   ├── apps/rooms/             # Постоянные/временные комнаты, загрузки до 20 МБ, pin/search, /ws/lobby/ и /ws/room/
+│   └── nebula_app/             # PostgreSQL + Redis в проде, SQLite + InMemoryChannelLayer локально
+├── 🖥️ nebula-frontend/         # Vue 3 + Pinia + TailwindCSS + Discord/Telegram Workspace + WebRTC Mesh + PWA
+├── 🌐 nginx.conf.template      # HTTPS-шаблон Nginx (envsubst, client_max_body_size 25M, /ws/, /media/)
+├── 🌐 nginx.http.conf.template # HTTP-шаблон Nginx (локальный Docker / Cloudflare / Traefik)
+├── 📡 coturn/                  # Шаблон Coturn (UDP/TCP 3478 + TLS / TURNS 5349)
+├── 🐳 docker-compose.yml       # Продакшен-стек (PostgreSQL, Redis, Backend, Frontend, Nginx, Coturn)
+├── 🐳 docker-compose.dev.yml   # Локальный Docker по HTTP (http://localhost:8080) без SSL и .env
+├── 🚀 deploy.sh                # Интерактивный мастер установки и обновления (Ubuntu / Debian)
+├── ⚡ run-local.ps1            # Локальный запуск одной командой на Windows (без Docker)
+└── ⚡ run-local.sh             # Локальный запуск одной командой на Linux/macOS (без Docker)
 ```
+
+---
 
 ## 🚀 Быстрый старт
 
-### Автоматическая установка (Рекомендуется)
-
-Для автоматической установки Nebula на ваш Ubuntu сервер используйте скрипт `deploy.sh`:
+### Вариант 1. Продакшен на сервере Ubuntu / Debian за 3 минуты (Рекомендуется)
 
 ```bash
-# 1. Клонируйте репозиторий
 git clone https://github.com/LilXryak/nebula.git
 cd nebula
-
-# 2. Запустите установщик (укажите свой домен при запросе)
 sudo bash deploy.sh
 ```
 
-**Требования:**
-- Ubuntu 20.04+ сервер с правами root (sudo)
-- Собственный домен с настроенной DNS записью (A запись на IP сервера)
+Интерактивный мастер `deploy.sh` предложит **3 режима**:
 
-**Установщик автоматически:**
-- ✅ Проверит системные требования
-- ✅ Установит Docker, Docker Compose, Nginx, Certbot
-- ✅ Настроит SSL сертификаты Let's Encrypt
-- ✅ Создаст конфигурационные файлы (.env, nginx.conf)
-- ✅ Развернет приложение (docker compose)
-- ✅ Настроит файрвол (UFW)
-- ✅ Настроит автообновление SSL
+1. **Домен / поддомен + автоматический SSL (Let's Encrypt)** — поддерживает поддомены (`meet.example.com`) без лишнего `www.`, получает сертификат и настраивает автообновление для Nginx и Coturn.
+2. **Быстрый старт по IP (самоподписанный HTTPS)** — работает сразу без домена; генерирует SSL-сертификат через `openssl` (нужен для WebRTC и TURNS 5349).
+3. **HTTP-режим** — для работы за внешним HTTPS-прокси (Cloudflare Tunnel, Traefik, Caddy, внешний Nginx) или тестирования.
 
-**После установки:**
-- Nebula будет доступен по вашему домену
-- **Пароль доступа к сайту:** `admin123` (можно изменить в админ-панели)
-- **Django Admin:** Если вы выбрали создание администратора при установке, используйте username: `admin`, password: `admin123`
-- Если администратор не был создан: `docker compose exec backend python manage.py createsuperuser`
+Мастер также раздельно настроит **пароль входа на сервер** и **пароль администратора панели настроек**, лимит участников, **встроенный Coturn (TURN 3478 + TURNS 5349)** с автоопределением внешнего IP и правила UFW. Повторный запуск `sudo bash deploy.sh` обновляет Nebula с сохранением `.env` и БД.
 
-### Локальная разработка
+---
 
-1. **Клонирование репозитория**
-```bash
-git clone https://github.com/LilXryak/nebula.git
-cd nebula
+### Вариант 2. Локальный запуск одной командой без Docker (SQLite)
+
+Не требует Docker, PostgreSQL или Redis — достаточно Python 3.10+ и Node.js 18+:
+
+**Windows (PowerShell):**
+```powershell
+.\run-local.ps1
 ```
 
-2. **Запуск с Docker Compose**
+**Linux / macOS:**
 ```bash
-# Создайте .env файл из примера
-cp env.example .env
-
-# Запустите контейнеры
-docker-compose up --build
+bash run-local.sh
 ```
 
-3. **Создайте суперпользователя**
-```bash
-docker-compose exec backend python manage.py createsuperuser
-```
+Скрипт сам создаст `backend/.venv`, установит зависимости, применит миграции SQLite и запустит:
+- **Frontend**: `http://localhost:5173`
+- **Backend API**: `http://127.0.0.1:8000/api/`
+- **Пароль входа и пароль админа по умолчанию**: `admin123`
 
-4. **Доступ к приложению**
-- Frontend: http://localhost
-- Backend API: http://localhost/api
-- Admin панель: http://localhost/admin
+---
 
-## 📋 Системные требования
+### Вариант 3. Локальный запуск в Docker без SSL
 
-- **Сервер**: Ubuntu 20.04+ или аналогичная Linux-система
-- **RAM**: Минимум 2GB, рекомендуется 4GB+
-- **CPU**: 2+ ядра
-- **Диск**: 20GB+ свободного места
-- **Сеть**: Статический IP или домен для SSL
-
-## 🛠️ Развертывание на продакшене
-
-> **💡 Совет**: Для быстрой установки используйте автоматический установщик `deploy.sh` (см. раздел "Быстрый старт").
-
-### Ручная установка
-
-Если вы предпочитаете установку вручную, следуйте инструкциям ниже:
-
-### 1. Подготовка сервера
-
-Обновите систему и установите необходимые пакеты:
+Не требует домена, сертификатов и файла `.env`:
 
 ```bash
-sudo apt-get update
-sudo apt-get install ca-certificates curl
+docker compose -f docker-compose.dev.yml up --build
 ```
 
-### 2. Установка Docker
+Откройте в браузере: **`http://localhost:8080`** (пароль входа и админа по умолчанию: `admin123`).
 
-**Добавление ключей и репозитория Docker:**
-```bash
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
+---
 
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+## 📡 Встроенный TURN / TURNS-сервер (Coturn — обход блокировок UDP)
 
-sudo apt-get update
-```
+В мобильных сетях (4G/5G), за симметричным NAT и при провайдерском троттлинге/блокировке UDP прямое P2P-соединение может не устанавливаться. Встроенный **Coturn** в Nebula автоматически поднимает:
+- **TURNS over TLS (`5349/tcp`)** — шифрованный TCP-туннель поверх SSL-сертификата сервера, выглядящий как обычный TLS-трафик и устойчивый к троттлингу UDP;
+- **TURN over TCP и UDP (`3478/tcp`, `3478/udp`)** — стандартный STUN/TURN fallback;
+- **Медиа-ретрансляцию (`49152–49252/udp`)**.
 
-**Установка Docker и компонентов:**
-```bash
-sudo apt-get install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-```
+Включение:
+- Через мастер `sudo bash deploy.sh` — просто подтвердите включение Coturn (`Y`), мастер сам сформирует `TURN_URLS` с `turns:` + `turn:`, прокинет сертификаты и откроет порты UFW (`3478`, `5349`, `49152-49252`).
+- Вручную — заполните `TURN_*` в `.env` (см. [env.example](env.example)) и запустите `docker compose --profile turn up -d`.
 
-**Добавление пользователя в группу Docker:**
-```bash
-sudo usermod -aG docker $USER
-newgrp docker
-```
+---
 
-### 3. Установка Docker Compose
+## 🔧 Управление и обслуживание
 
 ```bash
-sudo curl -L "https://github.com/docker/compose/releases/download/v2.24.5/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
-sudo chmod +x /usr/local/bin/docker-compose
+# Статус всех сервисов
+docker compose ps
+
+# Логи в реальном времени (или конкретного сервиса: backend, nginx, coturn, db)
+docker compose logs -f
+
+# Перезапуск / остановка
+docker compose restart
+docker compose down
+
+# Обновление до новой версии (с сохранением .env и БД)
+git pull
+sudo bash deploy.sh
+
+# Резервная копия PostgreSQL
+docker compose exec db pg_dump -U postgres nebula_db > backup_$(date +%Y%m%d_%H%M%S).sql
+
+# Восстановление из резервной копии
+docker compose exec -T db psql -U postgres nebula_db < backup_file.sql
 ```
 
-### 4. Установка Nginx и Certbot
+---
 
-```bash
-sudo apt update
-sudo apt install nginx certbot python3-certbot-nginx
-```
+## 📚 Дополнительная документация
 
-### 5. Настройка SSL-сертификатов
-
-**Получение сертификатов Let's Encrypt:**
-```bash
-sudo certbot --nginx -d yourdomain.com -d www.yourdomain.com
-```
-
-**Остановка системного Nginx после получения сертификатов:**
-```bash
-sudo systemctl stop nginx
-sudo systemctl disable nginx
-```
-
-### 6. Конфигурация проекта
-
-**Создайте файл окружения:**
-```bash
-cp env.example .env
-```
-
-**Настройте переменные в `.env`:**
-```bash
-# Основные настройки
-DEBUG=False
-SECRET_KEY=your-super-secret-django-key-here
-DOMAIN_NAME=yourdomain.com
-
-# База данных
-POSTGRES_PASSWORD=strong-database-password
-
-# Пути к SSL сертификатам
-SSL_CERT_PATH=/etc/letsencrypt/live/yourdomain.com/fullchain.pem
-SSL_KEY_PATH=/etc/letsencrypt/live/yourdomain.com/privkey.pem
-
-# Домены
-ALLOWED_HOSTS=yourdomain.com,www.yourdomain.com
-CORS_ALLOWED_ORIGINS=https://yourdomain.com,https://www.yourdomain.com
-```
-
-**Обновите nginx.conf:**
-Замените `yourdomain.com` на ваш реальный домен в файле `nginx.conf`.
-
-### 7. Запуск приложения
-
-**Сборка и запуск контейнеров:**
-```bash
-docker-compose up --build -d
-```
-
-**Создание суперпользователя:**
-```bash
-docker-compose exec backend python manage.py createsuperuser
-```
-
-**Проверка статуса контейнеров:**
-```bash
-docker-compose ps
-```
-
-### 8. Проверка работоспособности
-
-- **Frontend**: https://yourdomain.com
-- **Backend API**: https://yourdomain.com/api/health/
-- **Admin панель**: https://yourdomain.com/admin/
-- **WebSocket**: wss://yourdomain.com/ws/
-
-## 🔧 Управление проектом
-
-### Основные команды
-
-```bash
-# Просмотр логов
-docker-compose logs -f
-
-# Перезапуск сервисов
-docker-compose restart
-
-# Остановка проекта
-docker-compose down
-
-# Полная очистка (с удалением данных)
-docker-compose down -v --remove-orphans
-```
-
-### Обновление проекта
-
-```bash
-# Получение обновлений
-git pull origin main
-
-# Пересборка и перезапуск
-docker-compose up --build -d
-
-# Применение миграций (если есть)
-docker-compose exec backend python manage.py migrate
-```
-
-### Резервное копирование
-
-```bash
-# Создание бэкапа базы данных
-docker-compose exec db pg_dump -U postgres nebula_db > backup_$(date +%Y%m%d_%H%M%S).sql
-
-# Восстановление из бэкапа
-docker-compose exec -T db psql -U postgres nebula_db < backup_file.sql
-```
-
-## 📊 Мониторинг
-
-### Health Check эндпоинты
-
-- **Общее состояние**: `/api/health/`
-- **Метрики системы**: `/api/metrics/` (только для админов)
-
-### Логи
-
-```bash
-# Все логи
-docker-compose logs -f
-
-# Логи конкретного сервиса
-docker-compose logs -f backend
-docker-compose logs -f nginx
-docker-compose logs -f db
-```
-
-## 🛡️ Безопасность
-
-### Рекомендации по безопасности
-
-1. **Измените пароль по умолчанию** в админ-панели
-2. **Используйте сложные пароли** для базы данных
-3. **Регулярно обновляйте** SSL-сертификаты
-4. **Настройте файрвол** для ограничения доступа
-5. **Мониторьте логи** на предмет подозрительной активности
-
-### Настройка файрвола (UFW)
-
-```bash
-# Разрешить SSH, HTTP и HTTPS
-sudo ufw allow 22
-sudo ufw allow 80
-sudo ufw allow 443
-sudo ufw enable
-```
-
-## 🔧 Разработка
-
-### Структура проекта
-
-```
-📁 nebula/
-├── 📁 backend/                 # Django backend
-│   ├── 📁 apps/               # Django приложения
-│   │   ├── 📁 authentication/ # Система аутентификации
-│   │   ├── 📁 core/          # Основные модели и утилиты
-│   │   └── 📁 rooms/         # Управление комнатами
-│   ├── 📁 nebula_app/        # Основные настройки Django
-│   └── 🐳 Dockerfile
-├── 📁 nebula-frontend/        # Vue.js frontend
-│   ├── 📁 src/
-│   │   ├── 📁 components/    # Vue компоненты
-│   │   ├── 📁 stores/        # Pinia хранилища
-│   │   ├── 📁 services/      # API и утилиты
-│   │   └── 📁 router/        # Vue Router
-│   └── 🐳 Dockerfile
-├── 🐳 docker-compose.yml     # Docker Compose конфигурация
-├── 📄 nginx.conf             # Nginx конфигурация
-└── 📄 .env.example           # Пример переменных окружения
-```
-
-### Локальная разработка
-
-```bash
-# Backend (Python/Django)
-cd backend
-python -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
-python manage.py runserver
-
-# Frontend (Vue.js)
-cd nebula-frontend
-npm install
-npm run dev
-```
+- **[QUICK_START.md](QUICK_START.md)** — шпаргалка по быстрому запуску (локально, Docker Dev, продакшен).
+- **[INSTALLATION.md](INSTALLATION.md)** — подробное руководство по всем 3 режимам деплоя, настройке `.env`, Coturn TURNS 5349, файрвола и решению проблем.
+- **[env.example](env.example)** — полный справочник переменных окружения с комментариями на русском.

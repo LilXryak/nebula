@@ -21,7 +21,7 @@ services:
       - app-network
     restart: unless-stopped
 
-  # Redis for Sessions and Caching
+  # Redis (WebSocket Channels и кэш)
   redis:
     image: redis:7-alpine
     volumes:
@@ -36,8 +36,7 @@ services:
       retries: 3
     command: redis-server --appendonly yes
 
-  # Django Backend with Daphne (WebSocket support)
-  # Backend автоматически выполняет миграции и сбор статики при старте через start.sh
+  # Django Backend + Daphne ASGI (REST API + WebSockets)
   backend:
     build:
       context: ./backend
@@ -49,14 +48,34 @@ services:
     env_file:
       - .env
     environment:
-      - DEBUG=False
+      - DEBUG=${DEBUG:-False}
+      - USE_SQLITE=${USE_SQLITE:-False}
+      - DOMAIN_NAME=${DOMAIN_NAME:-localhost}
       - DB_HOST=db
       - DB_PORT=5432
-      - REDIS_URL=redis://redis:6379/0
+      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
       - POSTGRES_DB=${POSTGRES_DB:-nebula_db}
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - DB_NAME=${POSTGRES_DB:-nebula_db}
+      - DB_USER=${POSTGRES_USER:-postgres}
       - DB_PASSWORD=${POSTGRES_PASSWORD}
+      - REQUIRE_ACCESS_PASSWORD=${REQUIRE_ACCESS_PASSWORD:-True}
+      - DEFAULT_ACCESS_PASSWORD=${DEFAULT_ACCESS_PASSWORD:-admin123}
+      - DEFAULT_ADMIN_PASSWORD=${DEFAULT_ADMIN_PASSWORD:-${DEFAULT_ACCESS_PASSWORD:-admin123}}
+      - MAX_UPLOAD_MB=${MAX_UPLOAD_MB:-20}
+      - MAX_PARTICIPANTS_PER_ROOM=${MAX_PARTICIPANTS_PER_ROOM:-12}
+      - ROOM_EXPIRY_HOURS=${ROOM_EXPIRY_HOURS:-24}
+      - SHORT_CODE_LENGTH=${SHORT_CODE_LENGTH:-6}
+      - ALLOWED_HOSTS=${ALLOWED_HOSTS:-localhost,127.0.0.1}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-}
+      - STUN_URLS=${STUN_URLS:-stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302}
+      - TURN_URLS=${TURN_URLS:-}
+      - TURNS_URLS=${TURNS_URLS:-}
+      - TURN_USERNAME=${TURN_USERNAME:-}
+      - TURN_CREDENTIAL=${TURN_CREDENTIAL:-}
+      - SESSION_COOKIE_SECURE=${SESSION_COOKIE_SECURE:-True}
+      - CSRF_COOKIE_SECURE=${CSRF_COOKIE_SECURE:-True}
     depends_on:
       db:
         condition: service_healthy
@@ -71,16 +90,14 @@ services:
           "CMD",
           "python",
           "-c",
-          "import requests; requests.get('http://localhost:8000/api/health/', timeout=10)",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health/', timeout=5)",
         ]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 30s
-    # Используем start.sh который автоматически выполняет миграции и сбор статики
-    # Команда определена в Dockerfile через CMD ["/app/start.sh"]
 
-  # Vue.js Frontend
+  # Vue.js 3 Frontend (SPA)
   frontend:
     build:
       context: ./nebula-frontend
@@ -90,23 +107,42 @@ services:
     restart: unless-stopped
     healthcheck:
       test:
-        ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost/"]
+        ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://127.0.0.1/"]
       interval: 30s
       timeout: 10s
       retries: 3
 
-  # Nginx Reverse Proxy with WebSocket support
+  # Nginx Reverse Proxy (HTTP / HTTPS шаблоны через envsubst + WebSocket)
   nginx:
     image: nginx:alpine
     ports:
-      - "80:80"
-      - "443:443"
-      - "8443:443"
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      - DOMAIN_NAME=${DOMAIN_NAME:-localhost}
+      - SERVER_NAMES=${SERVER_NAMES:-${DOMAIN_NAME:-localhost}}
+      - SSL_CERT_PATH=${SSL_CERT_PATH:-/etc/nginx/certs/fullchain.pem}
+      - SSL_KEY_PATH=${SSL_KEY_PATH:-/etc/nginx/certs/privkey.pem}
+      - NGINX_TEMPLATE=${NGINX_TEMPLATE:-${NGINX_MODE:-https}}
     volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
-      - /etc/letsencrypt:/etc/letsencrypt:ro
+      - ./nginx.conf.template:/etc/nginx/nebula-templates/https.conf.template:ro
+      - ./nginx.http.conf.template:/etc/nginx/nebula-templates/http.conf.template:ro
+      - ${SSL_CERTS_DIR:-./certs}:/etc/nginx/certs:ro
+      - ${LETSENCRYPT_DIR:-./certs}:/etc/letsencrypt:ro
       - static_volume:/app/staticfiles:ro
       - media_volume:/app/media:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        mkdir -p /etc/nginx/templates
+        TPL="$${NGINX_TEMPLATE:-https}"
+        if [ "$$TPL" = "http" ]; then
+          cp /etc/nginx/nebula-templates/http.conf.template /etc/nginx/templates/default.conf.template
+        else
+          cp /etc/nginx/nebula-templates/https.conf.template /etc/nginx/templates/default.conf.template
+        fi
+        exec /docker-entrypoint.sh nginx -g "daemon off;"
     depends_on:
       - backend
       - frontend
@@ -121,12 +157,72 @@ services:
           "--quiet",
           "--tries=1",
           "--spider",
-          "http://localhost/health/",
+          "http://127.0.0.1/health/",
         ]
       interval: 30s
       timeout: 10s
       retries: 3
-      start_period: 30s
+      start_period: 20s
+
+  # Опциональный встроенный STUN/TURN/TURNS-сервер (Coturn) для обхода NAT и троттлинга UDP
+  # Поддерживает UDP/TCP 3478 и TLS (TURNS) 5349 при наличии SSL-сертификатов.
+  # Включается через: docker compose --profile turn up -d
+  # или установкой COMPOSE_PROFILES=turn в файле .env
+  coturn:
+    image: coturn/coturn:latest
+    # Необходимо для чтения 0600 SSL-ключей Let's Encrypt (:ro) при включении TURNS 5349
+    user: "0:0"
+    profiles:
+      - turn
+    ports:
+      - "3478:3478/udp"
+      - "3478:3478/tcp"
+      - "5349:5349/tcp"
+      - "5349:5349/udp"
+      - "49152-49252:49152-49252/udp"
+    environment:
+      - TURN_REALM=${TURN_REALM:-${DOMAIN_NAME:-nebula}}
+      - TURN_USERNAME=${TURN_USERNAME:-nebula}
+      - TURN_CREDENTIAL=${TURN_CREDENTIAL:-nebula-turn-secret}
+      - TURN_EXTERNAL_IP=${TURN_EXTERNAL_IP:-}
+      - TURN_CERT_PATH=${TURN_CERT_PATH:-/etc/coturn/certs/fullchain.pem}
+      - TURN_KEY_PATH=${TURN_KEY_PATH:-/etc/coturn/certs/privkey.pem}
+    volumes:
+      - ./coturn/turnserver.conf.template:/etc/coturn/turnserver.conf.template:ro
+      - ${SSL_CERTS_DIR:-./certs}:/etc/coturn/certs:ro
+      - ${LETSENCRYPT_DIR:-./certs}:/etc/letsencrypt:ro
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        CERT=""
+        PKEY=""
+        if [ -f "$${TURN_CERT_PATH}" ] && [ -r "$${TURN_CERT_PATH}" ] && [ -f "$${TURN_KEY_PATH}" ] && [ -r "$${TURN_KEY_PATH}" ]; then
+          CERT="$${TURN_CERT_PATH}"
+          PKEY="$${TURN_KEY_PATH}"
+        elif [ -f /etc/coturn/certs/fullchain.pem ] && [ -r /etc/coturn/certs/fullchain.pem ] && [ -f /etc/coturn/certs/privkey.pem ] && [ -r /etc/coturn/certs/privkey.pem ]; then
+          CERT="/etc/coturn/certs/fullchain.pem"
+          PKEY="/etc/coturn/certs/privkey.pem"
+        fi
+        sed \
+          -e "s|\$${TURN_REALM}|$${TURN_REALM:-nebula}|g" \
+          -e "s|\$${TURN_USERNAME}|$${TURN_USERNAME:-nebula}|g" \
+          -e "s|\$${TURN_CREDENTIAL}|$${TURN_CREDENTIAL:-nebula-turn-secret}|g" \
+          -e "s|\$${TURN_EXTERNAL_IP}|$${TURN_EXTERNAL_IP}|g" \
+          -e "s|\$${TURN_CERT_PATH}|$${CERT}|g" \
+          -e "s|\$${TURN_KEY_PATH}|$${PKEY}|g" \
+          /etc/coturn/turnserver.conf.template > /tmp/turnserver.conf
+        if [ -z "$${TURN_EXTERNAL_IP}" ]; then
+          sed -i '/^external-ip=/d' /tmp/turnserver.conf
+        fi
+        if [ -z "$${CERT}" ] || [ -z "$${PKEY}" ]; then
+          sed -i '/^tls-listening-port=/d; /^cert=/d; /^pkey=/d' /tmp/turnserver.conf
+          printf '\nno-tls\nno-dtls\n' >> /tmp/turnserver.conf
+        fi
+        exec turnserver -c /tmp/turnserver.conf
+    networks:
+      - app-network
+    restart: unless-stopped
 
 volumes:
   postgres_data:
@@ -141,4 +237,3 @@ volumes:
 networks:
   app-network:
     driver: bridge
-
