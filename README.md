@@ -1,90 +1,54 @@
-# 🌌 Nebula — Независимый self-hosted сервис видеозвонков и групповых чатов
+# 🌌 Nebula — Self-hosted video calls and group chat
 
-**Nebula** создана для быстрого развёртывания на собственном VPS или домашнем сервере как **полностью независимая, приватная альтернатива заблокированным и облачным мессенджерам** с гибридным **Discord/Telegram Workspace**, голосовыми и видеозвонками и богатыми групповыми чатами.
+**English** · [Русский](README.ru.md)
 
-Разворачивается за несколько минут одной интерактивной командой, работает **даже без покупки домена (сразу по IP)**, включает **встроенный TURN/TURNS-сервер (`coturn`) с TCP и TLS на порту 5349** для обхода жёстких NAT, DPI и провайдерского троттлинга UDP, и позволяет приглашать гостей **по ссылке без регистрации, установки приложений и даже без пароля сервера**.
+Nebula is a self-hosted workspace for browser-based video calls, persistent text and voice channels, and group messaging. Run it on your own VPS or home server. Guests can join an invited room in their browser without registering, installing an app, or entering the server-wide password.
 
----
+The interactive installer supports Ubuntu and Debian, with deployment under a domain, directly by IP, or behind an existing HTTPS reverse proxy. Optional Coturn integration provides a WebRTC relay when a direct connection is unavailable.
 
-## 🏆 Почему Nebula? Сравнение с аналогами
+## Features
 
-Многие self-hosted решения либо слишком тяжелы и сложны в настройке (требуют десятки сервисов, федерацию, гигабайты RAM и часы ручной возни с конфигами), либо не умеют объединять постоянные каналы в стиле Discord/Telegram, богатые чаты и мгновенные гостевые видеозвонки в одном лёгком веб-окне.
+### Workspace and guest access
 
-| Критерий | 🌌 **Nebula** | Jitsi Meet | Matrix / Element | Nextcloud Talk | LiveKit / Mumble | Облачные мессенджеры |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Защита от блокировок и контроль** | ✅ 100% ваш сервер, без телеметрии и посредников | ✅ Self-hosted | ✅ Self-hosted | ✅ Self-hosted | ✅ Self-hosted | ❌ Блокировки, DPI, сбор метаданных |
-| **Время установки с нуля** | ✅ **3–5 минут** (один интерактивный `deploy.sh`) | ⏱ 15–40 мин (много конфигов) | ❌ 1–3 часа (Synapse + Element + Call + TURN) | ❌ 30–60 мин (весь стек Nextcloud) | ⏱ 20–60 мин (ручная настройка) | ✅ Мгновенно, но нет контроля |
-| **Требования к серверу (RAM)** | ✅ **1–2 ГБ RAM** (лёгкий стек) | ⚠️ 4+ ГБ RAM (Java/JVB/Prosody) | ❌ 4–8+ ГБ RAM (тяжёлый Synapse) | ❌ 4–8+ ГБ RAM (PHP + БД + HPB) | ✅ 1–2 ГБ RAM | — |
-| **Запуск без домена (сразу по IP)** | ✅ **Из коробки** (режим 2: авто-HTTPS по IP) | ❌ Нужен домен и DNS | ❌ Строго нужен домен и TLS | ❌ Нужен домен | ⚠️ Сложная ручная настройка | — |
-| **Встроенный TURN + TURNS (TLS 5349)** | ✅ **Включается одной кнопкой** (`coturn` UDP/TCP + TLS 5349) | ⚠️ Настраивается отдельно | ❌ Сложная интеграция Coturn | ❌ Отдельный Coturn + HPB | ⚠️ Отдельный TURN / проброс портов | ⚠️ Режется DPI |
-| **Гостевой вход без регистрации и пароля сервера** | ✅ **Да**, мгновенная ссылка / код / QR в браузере + PWA | ✅ Браузер (навязчивый мобильный клиент) | ❌ Нужна регистрация аккаунта | ❌ Аккаунт / гостевые ограничения | ❌ Mumble требует клиент; LiveKit — только SDK | ❌ Аккаунт, номер телефона, приложение |
-| **Discord/Telegram Workspace (чаты + голос)** | ✅ **Да**: постоянные чаты, голосовые каналы с живым списком, голос + чтение других чатов одновременно | ⚠️ Чат только пока идёт звонок | ✅ Да, но звонки требуют доп. стек | ✅ Да, но тяжёлый интерфейс | ❌ Mumble — только голос; LiveKit — без чата | ✅ Да |
-| **Настройка без пересборки** | ✅ **Встроенная админ-панель настроек** (раздельные пароли, лимиты, STUN/TURN) | ❌ Редактирование конфигов на сервере | ❌ Конфиги YAML + перезапуск | ⚠️ Админка Nextcloud | ❌ Конфиги + рестарт | ❌ Ограничено |
+- Persistent text chats and voice channels. The first launch creates a default text chat and voice room.
+- Live voice-channel presence in the sidebar. You can stay in a voice channel while browsing other chats, using the compact **VoiceMiniBar** controls.
+- Temporary guest rooms with shareable links, six-digit codes, and QR codes. Guests open /join/<code> in a browser. Rooms can have a separate access code.
 
-### Главные преимущества Nebula
+### Group chat
 
-1. **Полный контроль и приватность** — никаких сторонних серверов, блокировок, привязки к телефону и телеметрии. Все сообщения, файлы, голосовые и медиапотоки остаются строго на вашем сервере.
-2. **Запуск за минуты без боли** — единый интерактивный скрипт `deploy.sh` поддерживает **Ubuntu и Debian**, работает с доменом/поддоменом (авто-SSL Let's Encrypt), **сразу по IP без покупки домена**, и за внешним прокси (Cloudflare/Traefik/Caddy).
-3. **Обход NAT, DPI и троттлинга UDP** — встроенный TURN/TURNS-сервер (`coturn`) работает не только по UDP/TCP `3478`, но и по **TLS (`turns:` 5349 TCP)**, пробивая жёсткие корпоративные файрволы и провайдерские ограничения на UDP.
-4. **Минимальные требования к железу** — спокойно работает на бюджетном VPS (1–2 vCPU, 1–2 ГБ RAM), в отличие от ресурсоёмких Jitsi, Matrix Synapse или Nextcloud Talk.
-5. **Гибридный Discord/Telegram Workspace** — постоянные текстовые чаты и голосовые каналы с живым списком участников в сайдбаре (обновляется мгновенно через `/ws/lobby/`) + временные гостевые ссылки, по которым внешние собеседники подключаются **без пароля сервера и регистрации**.
-6. **Богатые чаты и Discord-удобства в звонках** — файлы и картинки до 20 МБ (drag-and-drop и `Ctrl+V`), голосовые сообщения, поиск, закрепление сообщений, индивидуальная громкость участников `0–200%`, детектор речи и Push-to-Talk.
-7. **Раздельные пароли и настройки без пересборки** — общий пароль входа на сервер отделён от **пароля администратора**, который защищает встроенную веб-панель настроек (название, пароли, лимиты, STUN/TURN).
+- File and image uploads up to 20 MB, via the upload button, drag and drop, or Ctrl+V. Images open in a fullscreen preview.
+- Voice messages with in-browser recording, a timer, a waveform, and an inline player.
+- Pinned messages, search by message text or filename, replies, emoji reactions, typing indicators, and optional notification sounds.
 
----
+### Voice and video
 
-## ✨ Возможности
+- WebRTC mesh calls, with a default room limit of 12 and a configurable maximum of 30. Actual capacity depends on participants’ devices and network connections.
+- Screen sharing, hand raising, reactions, and connection-quality monitoring.
+- Per-participant volume from 0% to 200%, saved on your device, plus an active-speaker indicator and push-to-talk via the Space key.
 
-### 🧭 Гибридный Workspace (Discord + Telegram)
-- **Постоянные текстовые чаты и голосовые каналы** — создаются один раз и не истекают (при первом запуске автоматически создаются «Общий чат» и «Голосовая комната»).
-- **Живой список в голосовых каналах** — в левом сайдбаре в реальном времени видно, кто прямо сейчас находится в каждом голосовом канале и кто говорит.
-- **Голос + чтение других чатов одновременно** — можно подключиться к голосовому каналу и свободно переходить в любые текстовые чаты; внизу сайдбара появляется компактная панель управления голосом (`VoiceMiniBar`).
-- **Быстрые гостевые ссылки** — создавайте временные комнаты с гостевым доступом (`allow_guest_join`), делитесь ссылкой / 6-значным кодом / QR-кодом: гости входят напрямую через `/join/<code>` **без пароля сервера и регистрации** (при желании комнату можно защитить отдельным кодом доступа).
+### Administration
 
-### 💬 Богатый групповой чат
-- **Файлы и изображения до 20 МБ** — отправка кнопкой, перетаскиванием (drag-and-drop) или вставкой скриншота из буфера (`Ctrl+V`), предпросмотр картинок в полноэкранном Lightbox.
-- **Голосовые сообщения** — запись прямо в браузере с таймером, волной и встроенным мини-плеером в ленте.
-- **Закреплённые сообщения и поиск** — закрепление важных сообщений с плашкой сверху и быстрый поиск по тексту и именам файлов.
-- **Ответы, эмодзи-реакции, индикатор набора и звуковые уведомления** — полноценный современный мессенджер с переключателем звуков.
+- Separate server-access and admin passwords. The server-access password can be disabled; the admin password protects the settings panel.
+- Built-in settings for the workspace name, passwords, participant limits, and STUN/TURN configuration.
+- Responsive layout, light and dark themes, and installation as a progressive web app (PWA).
 
-### 🎧 Discord-удобства в голосовых и видеозвонках
-- **WebRTC Mesh до 30 участников** (по умолчанию лимит 12), демонстрация экрана, поднятие руки, плавающие реакции и мониторинг качества связи.
-- **Индивидуальная громкость каждого участника (`0% – 200%`)** — настраивается персонально для каждого собеседника и сохраняется локально.
-- **Детектор говорящего (Active Speaker)** — мягкая подсветка тайла и аватара участника во время речи.
-- **Push-to-Talk (рация)** — режим передачи голоса по удержанию клавиши `Пробел`.
+## Architecture
 
-### 🔐 Безопасность и управление
-- **Раздельные пароли**: общий пароль доступа на сервер (можно отключить) и **отдельный пароль администратора** для панели «Настройки».
-- **Дизайн «Nebula Cosmic Glass»**: тёмная и светлая темы, адаптивная мобильная версия и установка как **PWA**.
-- **Встроенный Coturn (`TURN` + `TURNS 5349`)**: автоматическая генерация конфига с TLS при наличии SSL-сертификатов и безопасный fallback в HTTP-режиме.
+| Path | Role |
+| :--- | :--- |
+| `backend/` | Django 5, Channels, and Daphne for REST and WebSocket traffic. PostgreSQL and Redis in production; SQLite and an in-memory channel layer for local development. |
+| `nebula-frontend/` | Vue 3, Pinia, Tailwind CSS, WebRTC, and PWA. |
+| `nginx.conf.template` / `nginx.http.conf.template` | HTTPS and HTTP templates for Nginx. |
+| `coturn/` | TURN/TURNS configuration templates. |
+| `docker-compose.yml` / `docker-compose.dev.yml` | Production and local development stacks. |
+| `deploy.sh` | Interactive installation and upgrades on Ubuntu or Debian. |
+| `run-local.ps1` / `run-local.sh` | Local development without Docker on Windows or Linux/macOS. |
 
----
+## Quick start
 
-## 🏗️ Архитектура
+### 1. Deploy on Ubuntu or Debian
 
-```text
-📦 Nebula
-├── 🐍 backend/                 # Django 5 + Channels + Daphne (ASGI / REST API / WebSocket)
-│   ├── apps/authentication/    # Пароль сервера, отдельный admin-login и гостевые сессии
-│   ├── apps/core/              # Runtime-настройки (SystemSettings), /api/config/, /api/settings/
-│   ├── apps/rooms/             # Постоянные/временные комнаты, загрузки до 20 МБ, pin/search, /ws/lobby/ и /ws/room/
-│   └── nebula_app/             # PostgreSQL + Redis в проде, SQLite + InMemoryChannelLayer локально
-├── 🖥️ nebula-frontend/         # Vue 3 + Pinia + TailwindCSS + Discord/Telegram Workspace + WebRTC Mesh + PWA
-├── 🌐 nginx.conf.template      # HTTPS-шаблон Nginx (envsubst, client_max_body_size 25M, /ws/, /media/)
-├── 🌐 nginx.http.conf.template # HTTP-шаблон Nginx (локальный Docker / Cloudflare / Traefik)
-├── 📡 coturn/                  # Шаблон Coturn (UDP/TCP 3478 + TLS / TURNS 5349)
-├── 🐳 docker-compose.yml       # Продакшен-стек (PostgreSQL, Redis, Backend, Frontend, Nginx, Coturn)
-├── 🐳 docker-compose.dev.yml   # Локальный Docker по HTTP (http://localhost:8080) без SSL и .env
-├── 🚀 deploy.sh                # Интерактивный мастер установки и обновления (Ubuntu / Debian)
-├── ⚡ run-local.ps1            # Локальный запуск одной командой на Windows (без Docker)
-└── ⚡ run-local.sh             # Локальный запуск одной командой на Linux/macOS (без Docker)
-```
-
----
-
-## 🚀 Быстрый старт
-
-### Вариант 1. Продакшен на сервере Ubuntu / Debian за 3 минуты (Рекомендуется)
+A small VPS with 1–2 vCPUs and 1–2 GB of RAM is a starting point for light use.
 
 ```bash
 git clone https://github.com/LilXryak/nebula.git
@@ -92,90 +56,88 @@ cd nebula
 sudo bash deploy.sh
 ```
 
-Интерактивный мастер `deploy.sh` предложит **3 режима**:
+The installer offers three deployment modes:
 
-1. **Домен / поддомен + автоматический SSL (Let's Encrypt)** — поддерживает поддомены (`meet.example.com`) без лишнего `www.`, получает сертификат и настраивает автообновление для Nginx и Coturn.
-2. **Быстрый старт по IP (самоподписанный HTTPS)** — работает сразу без домена; генерирует SSL-сертификат через `openssl` (нужен для WebRTC и TURNS 5349).
-3. **HTTP-режим** — для работы за внешним HTTPS-прокси (Cloudflare Tunnel, Traefik, Caddy, внешний Nginx) или тестирования.
+1. **Domain or subdomain with Let’s Encrypt.** The installer obtains and renews a certificate for Nginx and Coturn.
+2. **Direct IP with self-signed HTTPS.** Use this if you do not have a domain. Browsers and devices must trust the certificate to use HTTPS features reliably.
+3. **HTTP behind an external HTTPS proxy.** Use this with Cloudflare Tunnel, Traefik, Caddy, or an external Nginx instance, or for testing.
 
-Мастер также раздельно настроит **пароль входа на сервер** и **пароль администратора панели настроек**, лимит участников, **встроенный Coturn (TURN 3478 + TURNS 5349)** с автоопределением внешнего IP и правила UFW. Повторный запуск `sudo bash deploy.sh` обновляет Nebula с сохранением `.env` и БД.
+The wizard configures the server-access password and the separate admin password, room limits, and optional Coturn and UFW rules. Re-run `sudo bash deploy.sh` to update while retaining `.env` and the database.
 
----
+### 2. Run locally without Docker
 
-### Вариант 2. Локальный запуск одной командой без Docker (SQLite)
-
-Не требует Docker, PostgreSQL или Redis — достаточно Python 3.10+ и Node.js 18+:
+Install Python 3.10+ and Node.js 18+. PostgreSQL and Redis are not required for this mode.
 
 **Windows (PowerShell):**
+
 ```powershell
 .\run-local.ps1
 ```
 
 **Linux / macOS:**
+
 ```bash
 bash run-local.sh
 ```
 
-Скрипт сам создаст `backend/.venv`, установит зависимости, применит миграции SQLite и запустит:
-- **Frontend**: `http://localhost:5173`
-- **Backend API**: `http://127.0.0.1:8000/api/`
-- **Пароль входа и пароль админа по умолчанию**: `admin123`
+The scripts create `backend/.venv`, install dependencies, apply SQLite migrations, and start:
 
----
+- Frontend: `http://localhost:5173`
+- Backend API: `http://127.0.0.1:8000/api/`
+- Default local access and admin password: `admin123`. Do not expose a development instance with its default credentials.
 
-### Вариант 3. Локальный запуск в Docker без SSL
+### 3. Run locally with Docker
 
-Не требует домена, сертификатов и файла `.env`:
+This mode does not require a domain, TLS certificate, or `.env` file.
 
 ```bash
 docker compose -f docker-compose.dev.yml up --build
 ```
 
-Откройте в браузере: **`http://localhost:8080`** (пароль входа и админа по умолчанию: `admin123`).
+Open `http://localhost:8080`. The development access and admin password is `admin123`.
 
----
+## TURN and TURNS
 
-## 📡 Встроенный TURN / TURNS-сервер (Coturn — обход блокировок UDP)
+A direct WebRTC connection may fail on mobile or restrictive networks. Nebula can use Coturn to relay media instead.
 
-В мобильных сетях (4G/5G), за симметричным NAT и при провайдерском троттлинге/блокировке UDP прямое P2P-соединение может не устанавливаться. Встроенный **Coturn** в Nebula автоматически поднимает:
-- **TURNS over TLS (`5349/tcp`)** — шифрованный TCP-туннель поверх SSL-сертификата сервера, выглядящий как обычный TLS-трафик и устойчивый к троттлингу UDP;
-- **TURN over TCP и UDP (`3478/tcp`, `3478/udp`)** — стандартный STUN/TURN fallback;
-- **Медиа-ретрансляцию (`49152–49252/udp`)**.
+| Port | Purpose |
+| :--- | :--- |
+| `5349/tcp` | TURNS over TLS, with a server certificate. |
+| `3478/tcp` and `3478/udp` | Standard TURN/STUN. |
+| `49152–49252/udp` | Media relay ports. |
 
-Включение:
-- Через мастер `sudo bash deploy.sh` — просто подтвердите включение Coturn (`Y`), мастер сам сформирует `TURN_URLS` с `turns:` + `turn:`, прокинет сертификаты и откроет порты UFW (`3478`, `5349`, `49152-49252`).
-- Вручную — заполните `TURN_*` в `.env` (см. [env.example](env.example)) и запустите `docker compose --profile turn up -d`.
-
----
-
-## 🔧 Управление и обслуживание
+Enable Coturn in `deploy.sh` to configure relay URLs, certificates where available, and firewall rules. For manual setup, fill in the `TURN_*` variables in [env.example](env.example), then start the TURN profile:
 
 ```bash
-# Статус всех сервисов
-docker compose ps
+docker compose --profile turn up -d
+```
 
-# Логи в реальном времени (или конкретного сервиса: backend, nginx, coturn, db)
+## Maintenance
+
+```bash
+# Service status and logs
+docker compose ps
 docker compose logs -f
 
-# Перезапуск / остановка
+# Restart or stop
 docker compose restart
 docker compose down
 
-# Обновление до новой версии (с сохранением .env и БД)
+# Update while keeping .env and the database
 git pull
 sudo bash deploy.sh
 
-# Резервная копия PostgreSQL
+# Back up PostgreSQL
 docker compose exec db pg_dump -U postgres nebula_db > backup_$(date +%Y%m%d_%H%M%S).sql
 
-# Восстановление из резервной копии
+# Restore PostgreSQL from a backup
 docker compose exec -T db psql -U postgres nebula_db < backup_file.sql
 ```
 
----
+## Further reading
 
-## 📚 Дополнительная документация
+- [QUICK_START.md](QUICK_START.md): short setup guide for local development, Docker, and production.
+- [INSTALLATION.md](INSTALLATION.md): deployment modes, environment variables, Coturn, firewall setup, and troubleshooting.
+- [env.example](env.example): configuration reference.
 
-- **[QUICK_START.md](QUICK_START.md)** — шпаргалка по быстрому запуску (локально, Docker Dev, продакшен).
-- **[INSTALLATION.md](INSTALLATION.md)** — подробное руководство по всем 3 режимам деплоя, настройке `.env`, Coturn TURNS 5349, файрвола и решению проблем.
-- **[env.example](env.example)** — полный справочник переменных окружения с комментариями на русском.
+The linked guides currently use Russian.
